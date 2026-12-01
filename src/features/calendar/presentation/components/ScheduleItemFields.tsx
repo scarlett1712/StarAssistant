@@ -7,6 +7,7 @@ import type { ScheduleItemDraft } from "@/features/calendar/domain/scheduleItemP
 import type { Tag } from "../types";
 import { promptNotificationPermission } from "../notificationPermission";
 import { startAtPatch, switchItemType, type ScheduleDraftChange } from "../scheduleItemForm";
+import { toDateTimeLocalValue } from "@/shared/domain/time";
 import { DateTimeInput } from "./DateTimeInput";
 import { NotificationToggle } from "./NotificationToggle";
 import { RecurrenceFields } from "./RecurrenceFields";
@@ -92,7 +93,19 @@ export function ScheduleItemFields({ values, onChange, tags, showTypeToggle, sho
             <input
               type="checkbox"
               checked={values.completed}
-              onChange={(e) => onChange({ completed: e.target.checked })}
+              onChange={(e) => {
+                const nextCompleted = e.target.checked;
+                if (!nextCompleted) {
+                  const now = new Date();
+                  const cur = values.startAt ? new Date(values.startAt) : null;
+                  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                  if (!cur || isNaN(cur.getTime()) || cur < todayStart) {
+                    onChange({ completed: false, startAt: toDateTimeLocalValue(now), notification: true });
+                    return;
+                  }
+                }
+                onChange({ completed: nextCompleted });
+              }}
               className="h-5 w-5 cursor-pointer accent-primary"
               aria-label={tc("action.done")}
             />

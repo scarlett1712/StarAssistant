@@ -86,7 +86,9 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
   const classes = TIMED_CLASSES[variant];
   const textColor = contrastTextColor(background);
   const time = format(new Date(task.startAt), "HH:mm");
-  const showDescription = !!task.description && (layout?.height ?? 0) > 65;
+  const cardHeight = layout?.height ?? 50;
+  const isCompactHeight = cardHeight < 52;
+  const showDescription = !!task.description && cardHeight > 65;
 
   return (
     <motion.div
@@ -104,15 +106,30 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
       }}
       className={cn(
         "task-card-ref group/task absolute flex transform select-none flex-col justify-between overflow-hidden border border-yellow-200/25 shadow-md transition-transform hover:z-40",
-        classes.card,
+        isCompactHeight ? "p-1.5 rounded-xl" : classes.card,
         cursor,
       )}
       title={`${task.title} (${time})${task.description ? " - " + task.description : ""}`}
     >
-      <div className="flex min-h-0 flex-1 select-none flex-col justify-start overflow-hidden text-left">
-        <p className={cn("line-clamp-2 break-words font-bold", classes.title)} style={{ color: textColor }}>
-          📌 {task.title}
-        </p>
+      <div className="flex min-h-0 flex-1 select-none flex-col justify-center overflow-hidden text-left">
+        <div className="flex items-center justify-between gap-1.5 min-w-0">
+          <p
+            className={cn(
+              isCompactHeight ? "truncate text-xs leading-tight" : "line-clamp-2 break-words",
+              "font-bold min-w-0 flex-1",
+              !isCompactHeight && classes.title,
+              done && "line-through opacity-70",
+            )}
+            style={{ color: textColor }}
+          >
+            📌 {task.title}
+          </p>
+          {isCompactHeight && (
+            <span className="shrink-0 text-2xs font-semibold opacity-80" style={{ color: textColor }}>
+              {time}
+            </span>
+          )}
+        </div>
         {showDescription && (
           <p
             className={cn("whitespace-pre-wrap break-words font-medium leading-tight opacity-80", classes.description)}
@@ -122,13 +139,15 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
           </p>
         )}
       </div>
-      <div className={cn("flex shrink-0 items-center justify-between border-t border-black/5", classes.footer)}>
-        <span className={cn("flex items-center truncate font-semibold", classes.time)} style={{ color: textColor, opacity: 0.85 }}>
-          <Clock className={cn("shrink-0", classes.clock)} />
-          <span className="truncate">{time}</span>
-        </span>
-        <div className={cn("shrink-0 rounded-full", classes.dot, dotClass)} />
-      </div>
+      {!isCompactHeight && (
+        <div className={cn("flex shrink-0 items-center justify-between border-t border-black/5", classes.footer)}>
+          <span className={cn("flex items-center truncate font-semibold", classes.time)} style={{ color: textColor, opacity: 0.85 }}>
+            <Clock className={cn("shrink-0", classes.clock)} />
+            <span className="truncate">{time}</span>
+          </span>
+          <div className={cn("shrink-0 rounded-full", classes.dot, dotClass)} />
+        </div>
+      )}
     </motion.div>
   );
 }
