@@ -44,24 +44,30 @@ export async function deleteMealEntry(userId: string, id: string, options?: { de
   return mealRepository.delete(userId, id);
 }
 
-/** Estimate calories with AI or a fallback heuristic and update the meal. */
+/** Estimate calories with AI or a fallback heuristic, updating the meal if mealId is provided. */
 export async function estimateMealCalories(userId: string, input: EstimateMealCaloriesInput) {
-  const meal = await mealRepository.findById(userId, input.mealId);
-  if (!meal) throw notFound("nutrition.mealNotFound");
+  const meal = input.mealId ? await mealRepository.findById(userId, input.mealId) : null;
+  if (input.mealId && !meal) throw notFound("nutrition.mealNotFound");
+
+  const targetName = meal?.mealName || input.mealName || "";
+  const portionLabel = input.portionLabel || "1 phần vừa";
 
   const text = await nutritionAiClient.complete({
     systemPrompt: CALORIE_SYSTEM_PROMPT,
-    userPrompt: buildCalorieEstimationPrompt(meal.mealName, input.portionLabel, input.portionValue),
+    userPrompt: buildCalorieEstimationPrompt(targetName, portionLabel, input.portionValue),
     purpose: "calorie estimation",
   });
 
   let estimate = parseCalorieEstimate(text ?? "");
   if (estimate.calories <= 0) {
-    estimate = estimateCaloriesHeuristically(meal.mealName, input.portionLabel, input.portionValue);
+    estimate = estimateCaloriesHeuristically(targetName, portionLabel, input.portionValue);
   }
 
-  const updatedMeal = await mealRepository.update(userId, meal.id, { calories: estimate.calories });
-  return { success: true, meal: updatedMeal, explanation: estimate.explanation };
+  if (meal) {
+    const updatedMeal = await mealRepository.update(userId, meal.id, { calories: estimate.calories });
+    return { success: true, meal: updatedMeal, calories: estimate.calories, explanation: estimate.explanation };
+  }
+  return { success: true, calories: estimate.calories, explanation: estimate.explanation };
 }
 
 /** Suggest three portions with AI, falling back to the default portions on failure. */

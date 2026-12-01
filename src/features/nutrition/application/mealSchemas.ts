@@ -41,11 +41,14 @@ export const deleteMealSchema = z.object({
 /** Limit the length of text submitted to the LLM. */
 const MAX_AI_TEXT = 200;
 
-export const estimateMealCaloriesSchema = z.object({
-  mealId: z.string({ error: MISSING_ESTIMATE_FIELDS }).min(1, MISSING_ESTIMATE_FIELDS),
-  portionLabel: z.string({ error: MISSING_ESTIMATE_FIELDS }).min(1, MISSING_ESTIMATE_FIELDS).max(MAX_AI_TEXT, MISSING_ESTIMATE_FIELDS),
-  portionValue: z.string().max(MAX_AI_TEXT).nullish(),
-}, INVALID_BODY);
+export const estimateMealCaloriesSchema = z
+  .object({
+    mealId: z.string().min(1).optional(),
+    mealName: z.string().min(1).max(MAX_AI_TEXT).optional(),
+    portionLabel: z.string().min(1).max(MAX_AI_TEXT).optional(),
+    portionValue: z.string().max(MAX_AI_TEXT).nullish(),
+  }, INVALID_BODY)
+  .refine((v) => !!(v.mealId || v.mealName), { message: MISSING_ESTIMATE_FIELDS });
 
 export const suggestPortionsSchema = z.object({
   mealName: z.string({ error: MISSING_MEAL_NAME }).min(1, MISSING_MEAL_NAME).max(MAX_AI_TEXT, MISSING_MEAL_NAME),
@@ -69,8 +72,9 @@ export interface UpdateMealInput {
 }
 
 export interface EstimateMealCaloriesInput {
-  mealId: string;
-  portionLabel: string;
+  mealId?: string;
+  mealName?: string;
+  portionLabel?: string;
   /** Optional portion size: "small", "medium" or "large". */
   portionValue?: string | null;
 }
