@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
-import { format } from "date-fns";
+import { X } from "lucide-react";
 import { notifyDataChanged } from "@/shared/client/cacheSync";
 import { OnboardingTour } from "@/shared/ui/OnboardingTour";
 import { CalendarItem } from "@/features/calendar/presentation/types";
@@ -64,21 +64,45 @@ export default function CalendarScreen() {
   // Drag-and-drop feedback for task notes
   const [pendingFloatPos, setPendingFloatPos] = useState<{ x: number; y: number } | null>(null);
 
+  /** Open EventFormModal prefilled with the copied item so the user can review/edit recurrence before saving. */
+  const openPasteDraft = (item: CalendarItem, start: Date, end: Date | null) => {
+    setForm(emptyScheduleItemDraft());
+    setPendingFloatPos(null);
+    const isTaskVal = !!item.isTask;
+    let resolvedEnd = end;
+    if (!isTaskVal && !resolvedEnd && item.startAt && item.endAt) {
+      const durationMs = Math.max(0, new Date(item.endAt).getTime() - new Date(item.startAt).getTime());
+      resolvedEnd = new Date(start.getTime() + durationMs);
+    }
+    setForm({
+      itemType: isTaskVal ? "task" : "event",
+      title: t("paste.copyTitle", { title: item.title }),
+      description: item.description || "",
+      startAt: toDateTimeLocalValue(start),
+      endAt: resolvedEnd ? toDateTimeLocalValue(resolvedEnd) : "",
+      allDay: item.allDay,
+      tagId: item.tagId || "",
+      notification: item.notification,
+      noteColor: item.noteColor || item.color || defaultColors.note,
+      recurrence: item.recurrence || "NONE",
+      recurrenceEnd: toOptionalDateTimeLocalValue(item.recurrenceEnd),
+      completed: false,
+    });
+    setEditor({ type: "create" });
+  };
+
   // Pinned note positions in localStorage
   const taskPositions = useTaskPositions(STORAGE_KEYS.calendarTaskPositions);
   const { items, tags, setTags, loadData } = useCalendarData(currentDate);
-  const { copiedItem, setCopiedItem, selectedSlot, setSelectedSlot, handlePasteEvent } =
-    useCalendarClipboard(editingItem, loadData, showToast, showError, showConfirm);
+  const { copiedItem, setCopiedItem, selectedSlot, setSelectedSlot } =
+    useCalendarClipboard(editingItem, loadData, showToast, showError, showConfirm, openPasteDraft);
   const tagControls = useCalendarTags(setTags, showToast, showError, showConfirm);
+
   const handleMonthDayClick = (day: Date) => {
     if (copiedItem) {
       const targetTime = new Date(day);
       targetTime.setHours(12, 0, 0, 0);
-      showConfirm(
-        t("paste.title"),
-        t("paste.confirm", { title: copiedItem.title, when: t("paste.timeOnDate", { time: "12:00", date: format(day, "dd/MM/yyyy") }) }),
-        () => handlePasteEvent(targetTime, null)
-      );
+      openPasteDraft(copiedItem, targetTime, null);
       return;
     }
     setCurrentDate(day);
@@ -187,11 +211,7 @@ export default function CalendarScreen() {
   /** When creating a note by dragging it from the pad, apply floatPos after clearForm to preserve its drop position. */
   const openCreatePopup = (start: Date | null, end: Date | null, isTaskVal = false, floatPos?: { x: number; y: number }) => {
     if (copiedItem && start) {
-      showConfirm(
-        t("paste.title"),
-        t("paste.confirm", { title: copiedItem.title, when: format(start, "HH:mm, dd/MM/yyyy") }),
-        () => handlePasteEvent(start, end)
-      );
+      openPasteDraft(copiedItem, start, end);
       return;
     }
 
@@ -298,6 +318,21 @@ export default function CalendarScreen() {
         executeSave={executeSave}
       />
       <OnboardingTour pageKey="calendar" steps={tourSteps} />
+      {copiedItem && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-full border border-purple-200 bg-white/95 px-4 py-2 shadow-xl backdrop-blur-md">
+          <span className="text-xs font-bold text-purple-950">
+            {t("paste.activeBanner", { title: copiedItem.title })}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCopiedItem(null)}
+            className="flex items-center gap-1 rounded-full bg-red-50 px-3 py-1 text-xs font-black text-red-600 hover:bg-red-100 transition-colors"
+          >
+            <X className="h-3.5 w-3.5" />
+            {t("paste.clearCopy")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

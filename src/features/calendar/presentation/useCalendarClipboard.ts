@@ -6,8 +6,14 @@ import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { CalendarItem } from "@/features/calendar/presentation/types";
 import { API_ROUTES } from "@/shared/config/routes";
 
-export function useCalendarClipboard(editingItem: CalendarItem | null, loadData: () => void, showToast: (message: string) => void,
-  showError: (message: string) => void, showConfirm: (title: string, message: string, action: () => void) => void) {
+export function useCalendarClipboard(
+  editingItem: CalendarItem | null,
+  loadData: () => void,
+  showToast: (message: string) => void,
+  showError: (message: string) => void,
+  showConfirm: (title: string, message: string, action: () => void) => void,
+  onRequestPaste?: (item: CalendarItem, start: Date, end: Date | null) => void,
+) {
   const t = useTranslations("calendar");
   const [copiedItem, setCopiedItem] = useState<CalendarItem | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<{ date: Date; hour: number } | null>(null);
@@ -33,12 +39,20 @@ export function useCalendarClipboard(editingItem: CalendarItem | null, loadData:
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
         if (copiedItem && selectedSlot) {
           const targetTime = setMinutes(setHours(selectedSlot.date, selectedSlot.hour), 0);
-          showConfirm(
-            t("paste.title"),
-            t("paste.confirm", { title: copiedItem.title, when: t("paste.timeOnDate", { time: `${String(selectedSlot.hour).padStart(2, "0")}:00`, date: format(selectedSlot.date, "dd/MM/yyyy") }) }),
-            () => handlePasteEvent(targetTime, null)
-          );
+          if (onRequestPaste) {
+            onRequestPaste(copiedItem, targetTime, null);
+          } else {
+            showConfirm(
+              t("paste.title"),
+              t("paste.confirm", { title: copiedItem.title, when: t("paste.timeOnDate", { time: `${String(selectedSlot.hour).padStart(2, "0")}:00`, date: format(selectedSlot.date, "dd/MM/yyyy") }) }),
+              () => handlePasteEvent(targetTime, null)
+            );
+          }
         }
+      }
+
+      if (e.key === "Escape" && copiedItem && !editingItem) {
+        setCopiedItem(null);
       }
   });
 

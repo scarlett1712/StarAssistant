@@ -39,10 +39,10 @@ export function AccountsTable({
         </button>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto max-h-[480px] overflow-y-auto scrollbar-thin">
         <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-purple-50 text-2xs font-black text-gray-400 uppercase tracking-wider">
+          <thead className="sticky top-0 bg-white z-10">
+            <tr className="border-b border-purple-50 text-2xs font-black text-gray-400 uppercase tracking-wider bg-white">
               <th className="py-2.5">{tBudget("accounts.columnAccount")}</th>
               <th className="py-2.5 text-right">{tBudget("accounts.columnStarting")}</th>
               <th className="py-2.5 text-right text-emerald-600">{tBudget("accounts.columnIn")}</th>
@@ -78,8 +78,8 @@ export function AccountsTable({
             )}
           </tbody>
           {processedAccounts.length > 0 && (
-            <tfoot>
-              <tr className="border-t border-purple-100 font-black text-xs text-purple-950">
+            <tfoot className="sticky bottom-0 bg-white z-10">
+              <tr className="border-t border-purple-100 font-black text-xs text-purple-950 bg-white">
                 <td className="py-3">{tBudget("accounts.total")}</td>
                 <td className="py-3 text-right">{formatVND(totalStarting)}</td>
                 <td className="py-3 text-right text-emerald-600">+{formatVND(monthCashflow.income)}</td>

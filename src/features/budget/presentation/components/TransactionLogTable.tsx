@@ -1,11 +1,11 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { IconButton, cn } from "@/shared/ui/components";
 import { formatFullDate, formatVND } from "@/shared/i18n/format";
 import { colors } from "@/shared/theme/tokens";
-import type { Account, Transaction } from "../types";
+import type { Account, Category, Transaction } from "../types";
 import { TagPill } from "./TagPill";
 
 /** Income lists receipts. Outgoing includes spending and transfers. */
@@ -34,12 +34,22 @@ interface TransactionLogTableProps {
   transactions: readonly Transaction[];
   /** Relevant account balance after each transaction, keyed by transaction ID. */
   balanceAfter: ReadonlyMap<string, number>;
+  activeFilterCategory?: Category | null;
+  onClearFilter?: () => void;
   onEdit: (transaction: Transaction) => void;
   onDelete: (id: string) => void;
 }
 
 /** Detailed transaction history for the month. */
-export function TransactionLogTable({ variant, transactions, balanceAfter, onEdit, onDelete }: TransactionLogTableProps) {
+export function TransactionLogTable({
+  variant,
+  transactions,
+  balanceAfter,
+  activeFilterCategory,
+  onClearFilter,
+  onEdit,
+  onDelete,
+}: TransactionLogTableProps) {
   const t = useTranslations("budget");
   const keys = VARIANT_KEYS[variant];
   const isIncome = variant === "income";
@@ -53,8 +63,25 @@ export function TransactionLogTable({ variant, transactions, balanceAfter, onEdi
 
   return (
     <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50">
-      <h3 className="text-sm font-black text-purple-950 mb-4">{t(keys.title)}</h3>
-      <div className="overflow-x-auto max-h-[400px] overflow-y-auto scrollbar-thin">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h3 className="text-sm font-black text-purple-950">{t(keys.title)}</h3>
+        {activeFilterCategory && onClearFilter && (
+          <div className="flex items-center gap-1.5 rounded-full bg-purple-50 px-2.5 py-1 text-caption font-bold text-primary">
+            <span>{t("transactionLog.filteredBy")}</span>
+            <TagPill name={activeFilterCategory.name} color={activeFilterCategory.color || colors.primary} size="sm" />
+            <button
+              type="button"
+              onClick={onClearFilter}
+              aria-label={t("transactionLog.clearFilter")}
+              title={t("transactionLog.clearFilter")}
+              className="rounded-full p-0.5 hover:bg-purple-100 transition-colors"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="overflow-x-auto max-h-[456px] overflow-y-auto scrollbar-thin">
         <table className="w-full text-left border-collapse text-xs">
           <thead className="sticky top-0 bg-white z-10 shadow-divider">
             <tr className="text-2xs font-black text-gray-400 uppercase tracking-wider bg-white">

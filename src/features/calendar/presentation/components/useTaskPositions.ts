@@ -7,6 +7,8 @@ import { seriesIdOf } from "@/shared/domain/recurrence";
 export interface TaskPosition {
   x: number;
   y: number;
+  initialX?: number;
+  initialY?: number;
 }
 
 /** Fallback position when no coordinates have been saved. */
@@ -22,13 +24,41 @@ export function useTaskPositions(storageKey: string) {
   const [positions, setPositions] = useLocalStorageState<Record<string, TaskPosition>>(storageKey, {});
 
   const setPosition = (taskId: string, position: TaskPosition) =>
-    setPositions((prev) => ({ ...prev, [taskId]: position }));
+    setPositions((prev) => ({
+      ...prev,
+      [taskId]: {
+        x: position.x,
+        y: position.y,
+        initialX: position.initialX ?? position.x,
+        initialY: position.initialY ?? position.y,
+      },
+    }));
 
   /** Apply the drag offset to the pinned note's position. */
   const movePosition = (taskId: string, offset: TaskPosition) =>
     setPositions((prev) => {
       const current = prev[taskId] ?? DEFAULT_POSITION;
-      return { ...prev, [taskId]: { x: current.x + offset.x, y: current.y + offset.y } };
+      return {
+        ...prev,
+        [taskId]: {
+          x: current.x + offset.x,
+          y: current.y + offset.y,
+          initialX: current.initialX ?? current.x,
+          initialY: current.initialY ?? current.y,
+        },
+      };
+    });
+
+  /** Reset a pinned note back to its initial position before dragging. */
+  const resetPosition = (taskId: string) =>
+    setPositions((prev) => {
+      const current = prev[taskId];
+      const targetX = current?.initialX ?? DEFAULT_POSITION.x;
+      const targetY = current?.initialY ?? DEFAULT_POSITION.y;
+      return {
+        ...prev,
+        [taskId]: { x: targetX, y: targetY, initialX: targetX, initialY: targetY },
+      };
     });
 
   /** Unpin a note. For an occurrence, withSeries also removes the original series position. */
@@ -60,6 +90,7 @@ export function useTaskPositions(storageKey: string) {
     isFloating: (taskId: string) => !!positions[taskId],
     setPosition,
     movePosition,
+    resetPosition,
     remove,
     floatFromDrag,
   };

@@ -62,6 +62,7 @@
     "schedule": {
       "removeFromScreen": "Gỡ khỏi màn hình",
       "removedFromScreen": "Đã gỡ ghi chú khỏi màn hình.",
+      "resetPosition": "Về vị trí ban đầu",
       "completedNotice": "Đã hoàn thành: \"{title}\"!",
       "createTitle": "Tạo công việc/lịch trình",
       "fixedEvent": "Lịch cố định",
@@ -496,11 +497,15 @@
       "incomeEmpty": "Chưa có danh mục thu nhập. Tạo một danh mục ở trên!",
       "expenseEmpty": "Chưa có danh mục chi phí. Tạo một danh mục ở trên!",
       "incomeTotal": "Tổng thu nhập",
-      "expenseTotal": "Tổng chi phí"
+      "expenseTotal": "Tổng chi phí",
+      "doubleClickFilterHint": "Nhấn đúp để lọc log bên dưới",
+      "clearFilter": "Bỏ lọc"
     },
     "transactionLog": {
       "incomeTitle": "Chi tiết các khoản thu",
       "expenseTitle": "Chi tiết các khoản chi & chuyển khoản",
+      "filteredBy": "Đang lọc:",
+      "clearFilter": "Xóa lọc",
       "columnCategory": "Danh mục",
       "columnCategoryOrType": "Danh mục/Loại",
       "columnDate": "Ngày",
@@ -606,7 +611,9 @@
       "timeOnDate": "{time} ngày {date}",
       "pasted": "Đã dán lịch trình \"{title}\"!",
       "failed": "Lỗi khi dán lịch trình.",
-      "copyTitle": "{title} (Bản sao)"
+      "copyTitle": "{title} (Bản sao)",
+      "activeBanner": "Đang sao chép: \"{title}\"",
+      "clearCopy": "Xóa sao chép"
     },
     "toast": {
       "copied": "Đã sao chép \"{title}\"!",

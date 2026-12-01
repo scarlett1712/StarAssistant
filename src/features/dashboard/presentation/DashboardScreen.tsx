@@ -360,6 +360,7 @@ export default function DashboardScreen() {
             backgroundColor={background}
             textColor={darkenedTextColor(background)}
             onMove={(offset) => taskPositions.movePosition(task.id, offset)}
+            onResetPosition={() => taskPositions.resetPosition(task.id)}
             onOpen={() => openEditTask(task)}
             onComplete={() => void completeTask(task)}
             onUnpin={() => {

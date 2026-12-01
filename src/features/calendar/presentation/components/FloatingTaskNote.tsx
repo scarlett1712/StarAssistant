@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { motion } from "framer-motion";
-import { Check, X } from "lucide-react";
+import { Check, RotateCcw, X } from "lucide-react";
 import { formatDateTimeShort } from "@/shared/i18n/format";
 import type { TaskPosition } from "./useTaskPositions";
 import { useTapAfterDrag } from "./useTapAfterDrag";
@@ -15,6 +15,7 @@ interface FloatingTaskNoteProps {
   /** Temporarily hide the note while preserving its position, for example while editing it. */
   hidden?: boolean;
   onMove: (offset: TaskPosition) => void;
+  onResetPosition?: () => void;
   onOpen: () => void;
   onComplete: () => void;
   onUnpin: () => void;
@@ -22,7 +23,7 @@ interface FloatingTaskNoteProps {
 
 const cornerButtonClasses = "absolute top-2 z-10 rounded-xl bg-black/5 p-1 text-gray-700 transition-colors";
 
-/** Pinned sticky note. Drag to move, click to edit, or use its controls to complete or unpin it. */
+/** Pinned sticky note. Drag to move, click to edit, or use its controls to complete, reset position, or unpin it. */
 export function FloatingTaskNote({
   task,
   position,
@@ -30,6 +31,7 @@ export function FloatingTaskNote({
   textColor,
   hidden = false,
   onMove,
+  onResetPosition,
   onOpen,
   onComplete,
   onUnpin,
@@ -76,6 +78,20 @@ export function FloatingTaskNote({
       >
         <Check className="h-3.5 w-3.5" />
       </button>
+      {onResetPosition && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onResetPosition();
+          }}
+          className={`${cornerButtonClasses} right-8 hover:bg-black/10 hover:text-primary`}
+          title={tc("schedule.resetPosition")}
+          aria-label={tc("schedule.resetPosition")}
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+      )}
       <button
         type="button"
         onClick={(e) => {
@@ -90,7 +106,7 @@ export function FloatingTaskNote({
       </button>
 
       <div className="mt-5 flex min-h-0 flex-1 select-none flex-col justify-between text-left">
-        <p className="shrink-0 break-words pr-4 text-sm font-bold leading-snug" style={{ color: textColor }}>
+        <p className="shrink-0 break-words pr-10 text-sm font-bold leading-snug" style={{ color: textColor }}>
           📌 {task.title}
         </p>
         <div className="mt-1 flex-1 overflow-y-auto pr-1">

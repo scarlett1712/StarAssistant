@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { SeriesMode } from "@/shared/domain/recurringSeries";
-import { ScopeChoiceModal, type ScopeChoice } from "./ScopeChoiceModal";
+import { SCOPE_BUTTON_CLASSES, ScopeChoiceModal, type ScopeChoice } from "./ScopeChoiceModal";
 
 type ScopeAction = "save" | "delete";
 
@@ -37,7 +37,8 @@ export function useSeriesScopeChoice(itemKind: "task" | "event" = "task") {
   const choices: ScopeChoice[] = (["one", "future", "all"] as const).map((mode) => ({
     key: mode,
     label: t(`${action}${MODE_SUFFIX[mode]}`),
-    variant: mode !== "all" ? "secondary" : action === "delete" ? "danger" : "primary",
+    variant: "primary",
+    className: SCOPE_BUTTON_CLASSES[mode],
     onSelect: () => settle(mode),
   }));
 

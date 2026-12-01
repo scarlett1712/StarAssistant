@@ -6,7 +6,7 @@ import { Wallet, TrendingUp, TrendingDown, ArrowRightLeft, BarChart3, ChevronLef
 import { motion, AnimatePresence } from "framer-motion";
 import { CategoryBudgetTable } from "@/features/budget/presentation/components/CategoryBudgetTable";
 import { TransactionLogTable } from "@/features/budget/presentation/components/TransactionLogTable";
-import { Goal } from "@/features/budget/presentation/types";
+import { Category, Goal } from "@/features/budget/presentation/types";
 import { runningBalances } from "@/features/budget/domain/runningBalances";
 import { categoryBudgetRows, sumCategoryBudget } from "@/features/budget/domain/categoryBudget";
 import { notifyDataChanged } from "@/shared/client/cacheSync";
@@ -59,6 +59,16 @@ export default function BudgetScreen() {
   const tCam = useTranslations("diary.camera");
   const tc = useTranslations("common");
   const [deletingTx, setDeletingTx] = useState<{ id: string; photoCount: number } | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<{ INCOME: Category | null; EXPENSE: Category | null }>({
+    INCOME: null,
+    EXPENSE: null,
+  });
+  const toggleCategoryFilter = (kind: "INCOME" | "EXPENSE", category: Category) => {
+    setCategoryFilter((prev) => ({
+      ...prev,
+      [kind]: prev[kind]?.id === category.id ? null : category,
+    }));
+  };
   // Active Tab
   const [activeTab, setActiveTab] = useState<"monthly" | "reports">("monthly");
   const { currentYear, setCurrentYear, currentMonth, setCurrentMonth, accounts, categories,
@@ -272,6 +282,9 @@ export default function BudgetScreen() {
                     rows={kind === "INCOME" ? incomeCategoriesData : expenseCategoriesData}
                     totals={kind === "INCOME" ? incomeTotals : expenseTotals}
                     periodKey={`${currentYear}-${currentMonth}`}
+                    selectedCategoryId={categoryFilter[kind]?.id ?? null}
+                    onToggleFilterCategory={(category) => toggleCategoryFilter(kind, category)}
+                    onClearFilter={() => setCategoryFilter((prev) => ({ ...prev, [kind]: null }))}
                     onAddCategory={() => editor.open({ type: "addCategory", kind })}
                     onEditCategory={(category) => editor.open({ type: "editCategory", category })}
                     onGoalBlur={handleGoalBlur}
@@ -283,15 +296,25 @@ export default function BudgetScreen() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <TransactionLogTable
                   variant="income"
-                  transactions={transactions.filter((t) => t.type === "INCOME")}
+                  transactions={transactions.filter(
+                    (t) => t.type === "INCOME" && (!categoryFilter.INCOME || t.categoryId === categoryFilter.INCOME.id),
+                  )}
                   balanceAfter={balanceAfter}
+                  activeFilterCategory={categoryFilter.INCOME}
+                  onClearFilter={() => setCategoryFilter((prev) => ({ ...prev, INCOME: null }))}
                   onEdit={(transaction) => editor.open({ type: "editTransaction", transaction })}
                   onDelete={handleDeleteTx}
                 />
                 <TransactionLogTable
                   variant="outgoing"
-                  transactions={transactions.filter((t) => t.type === "EXPENSE" || t.type === "TRANSFER")}
+                  transactions={transactions.filter(
+                    (t) =>
+                      (t.type === "EXPENSE" || t.type === "TRANSFER") &&
+                      (!categoryFilter.EXPENSE || t.categoryId === categoryFilter.EXPENSE.id),
+                  )}
                   balanceAfter={balanceAfter}
+                  activeFilterCategory={categoryFilter.EXPENSE}
+                  onClearFilter={() => setCategoryFilter((prev) => ({ ...prev, EXPENSE: null }))}
                   onEdit={(transaction) => editor.open({ type: "editTransaction", transaction })}
                   onDelete={handleDeleteTx}
                 />

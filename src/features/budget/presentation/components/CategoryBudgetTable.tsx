@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, TrendingDown, TrendingUp } from "lucide-react";
+import { Pencil, Plus, TrendingDown, TrendingUp, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { IconButton, cn } from "@/shared/ui/components";
 import { formatVND } from "@/shared/i18n/format";
@@ -43,13 +43,27 @@ interface CategoryBudgetTableProps {
   totals: { planned: number; actual: number };
   /** Change the key with the month so the uncontrolled target input starts with that month's value. */
   periodKey: string;
+  selectedCategoryId?: string | null;
+  onToggleFilterCategory?: (category: Category) => void;
+  onClearFilter?: () => void;
   onAddCategory: () => void;
   onEditCategory: (category: Category) => void;
   onGoalBlur: (categoryId: string, value: string, previous: number) => void;
 }
 
 /** Monthly planned and actual amounts by income or expense category. */
-export function CategoryBudgetTable({ kind, rows, totals, periodKey, onAddCategory, onEditCategory, onGoalBlur }: CategoryBudgetTableProps) {
+export function CategoryBudgetTable({
+  kind,
+  rows,
+  totals,
+  periodKey,
+  selectedCategoryId,
+  onToggleFilterCategory,
+  onClearFilter,
+  onAddCategory,
+  onEditCategory,
+  onGoalBlur,
+}: CategoryBudgetTableProps) {
   const t = useTranslations("budget");
   const style = KIND_STYLE[kind];
   // Income above target is favorable, while expenses above target are unfavorable. Prefix increases with a plus sign.
@@ -64,18 +78,29 @@ export function CategoryBudgetTable({ kind, rows, totals, periodKey, onAddCatego
           <style.Icon className={cn("h-4.5 w-4.5", style.icon)} />
           {t(style.titleKey)}
         </h3>
-        <button
-          onClick={onAddCategory}
-          className={cn("flex items-center gap-1 text-caption font-black px-3 py-1.5 rounded-full transition-all", style.addButton)}
-        >
-          <Plus className="h-3 w-3" /> {t("categoryTable.newCategory")}
-        </button>
+        <div className="flex items-center gap-2">
+          {selectedCategoryId && onClearFilter && (
+            <button
+              type="button"
+              onClick={onClearFilter}
+              className="flex items-center gap-1 text-caption font-bold text-primary bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-full transition-colors"
+            >
+              <X className="h-3 w-3" /> {t("categoryTable.clearFilter")}
+            </button>
+          )}
+          <button
+            onClick={onAddCategory}
+            className={cn("flex items-center gap-1 text-caption font-black px-3 py-1.5 rounded-full transition-all", style.addButton)}
+          >
+            <Plus className="h-3 w-3" /> {t("categoryTable.newCategory")}
+          </button>
+        </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto max-h-[480px] overflow-y-auto scrollbar-thin">
         <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-purple-50 text-2xs font-black text-gray-400 uppercase tracking-wider">
+          <thead className="sticky top-0 bg-white z-10">
+            <tr className="border-b border-purple-50 text-2xs font-black text-gray-400 uppercase tracking-wider bg-white">
               <th className="py-2.5">{t(style.columnKey)}</th>
               <th className="py-2.5 text-right w-32">{t("categoryTable.columnPlanned")}</th>
               <th className="py-2.5 text-right">{t("categoryTable.columnActual")}</th>
@@ -83,8 +108,18 @@ export function CategoryBudgetTable({ kind, rows, totals, periodKey, onAddCatego
             </tr>
           </thead>
           <tbody className="divide-y divide-purple-50/50 text-xs font-semibold text-gray-700">
-            {rows.map((cat) => (
-              <tr key={cat.id} className="hover:bg-purple-50/20 transition-colors">
+            {rows.map((cat) => {
+              const isFiltered = selectedCategoryId === cat.id;
+              return (
+              <tr
+                key={cat.id}
+                onDoubleClick={() => onToggleFilterCategory?.(cat)}
+                title={t("categoryTable.doubleClickFilterHint")}
+                className={cn(
+                  "transition-colors cursor-pointer select-none",
+                  isFiltered ? "bg-purple-50/70 ring-1 ring-inset ring-primary/30" : "hover:bg-purple-50/20",
+                )}
+              >
                 <td className="py-2.5 font-bold text-gray-900 flex items-center gap-2 group/cell">
                   <TagPill name={cat.name} color={cat.color || colors.primary} />
                   <IconButton
@@ -110,7 +145,8 @@ export function CategoryBudgetTable({ kind, rows, totals, periodKey, onAddCatego
                   {signed(cat.diff)}
                 </td>
               </tr>
-            ))}
+              );
+            })}
             {rows.length === 0 && (
               <tr>
                 <td colSpan={4} className="py-8 text-center text-gray-400 font-medium">
@@ -120,8 +156,8 @@ export function CategoryBudgetTable({ kind, rows, totals, periodKey, onAddCatego
             )}
           </tbody>
           {rows.length > 0 && (
-            <tfoot>
-              <tr className="border-t border-purple-100 font-black text-xs text-purple-950">
+            <tfoot className="sticky bottom-0 bg-white z-10">
+              <tr className="border-t border-purple-100 font-black text-xs text-purple-950 bg-white">
                 <td className="py-3">{t(style.totalKey)}</td>
                 <td className="py-3 text-right pr-2">{formatVND(totals.planned)}</td>
                 <td className={cn("py-3 text-right", style.actual)}>{formatVND(totals.actual)}</td>

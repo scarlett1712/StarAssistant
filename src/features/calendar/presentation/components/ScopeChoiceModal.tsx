@@ -3,10 +3,17 @@
 import type { ReactNode } from "react";
 import { Button, Modal, type ButtonVariant } from "@/shared/ui/components";
 
+export const SCOPE_BUTTON_CLASSES = {
+  one: "bg-purple-600 text-white shadow-md hover:bg-purple-700",
+  future: "bg-blue-600 text-white shadow-md hover:bg-blue-700",
+  all: "bg-emerald-600 text-white shadow-md hover:bg-emerald-700",
+} as const;
+
 export interface ScopeChoice {
   key: string;
   label: ReactNode;
   variant: ButtonVariant;
+  className?: string;
   onSelect: () => void;
 }
 
@@ -26,7 +33,14 @@ export function ScopeChoiceModal({ open, onClose, title, message, choices }: Sco
       <p className="mb-6 text-sm font-semibold text-ink-secondary">{message}</p>
       <div className="flex flex-col gap-2">
         {choices.map((choice) => (
-          <Button key={choice.key} variant={choice.variant} size="lg" fullWidth onClick={choice.onSelect}>
+          <Button
+            key={choice.key}
+            variant={choice.variant}
+            size="lg"
+            fullWidth
+            className={choice.className}
+            onClick={choice.onSelect}
+          >
             {choice.label}
           </Button>
         ))}
