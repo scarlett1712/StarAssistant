@@ -195,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {pageHeader ? tShell(pageHeader.titleKey) : tApp("name")}
                   </h1>
                   <span className="text-gray-300 hidden xl:inline">{tShell("header.separator")}</span>
-                  <p className="text-xs sm:text-sm text-gray-500 font-medium truncate">
+                  <p className="text-xs sm:text-sm text-gray-500 font-medium">
                     {tShell(pageHeader?.subtitleKey ?? "header.subtitle.fallback")}
                   </p>
                 </div>

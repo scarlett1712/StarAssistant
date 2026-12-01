@@ -52,7 +52,10 @@ export function FloatingNotes({
               textColor={contrastTextColor(background)}
               hidden={hiddenId === task.id}
               onMove={(offset) => taskPositions.movePosition(task.id, offset)}
-              onResetPosition={() => taskPositions.resetPosition(task.id)}
+              onResetPosition={() => {
+                taskPositions.remove(task.id);
+                showToast(tc("schedule.removedFromScreen"));
+              }}
               onOpen={() => openEditPopup(task)}
               onComplete={() => void completeFloatingTask(task)}
               onUnpin={() => {
