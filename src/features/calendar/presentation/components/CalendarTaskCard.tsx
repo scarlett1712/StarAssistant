@@ -111,12 +111,12 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
       )}
       title={`${task.title} (${time})${task.description ? " - " + task.description : ""}`}
     >
-      <div className="flex min-h-0 flex-1 select-none flex-col justify-center overflow-hidden text-left">
-        <div className="flex items-center justify-between gap-1.5 min-w-0">
+      <div className="flex min-h-0 flex-1 select-none flex-col justify-center overflow-y-auto text-left">
+        <div className="flex items-start justify-between gap-1.5 min-w-0">
           <p
             className={cn(
-              isCompactHeight ? "truncate text-xs leading-tight" : "line-clamp-2 break-words",
-              "font-bold min-w-0 flex-1",
+              isCompactHeight ? "text-xs leading-tight" : "break-words",
+              "font-bold min-w-0 flex-1 break-words",
               !isCompactHeight && classes.title,
               done && "line-through opacity-70",
             )}

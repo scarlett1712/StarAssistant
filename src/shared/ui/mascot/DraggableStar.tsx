@@ -176,7 +176,14 @@ export function DraggableStar({
           ],
         });
       } else {
-        showAlert(payload);
+        const version = showAlert(payload);
+        if (payload.type === "water" || payload.type === "task") {
+          autoCloseTimer.current = setTimeout(() => {
+            if (version === alertVersion.current) {
+              setAlert(null);
+            }
+          }, 120_000);
+        }
       }
     };
 
@@ -405,7 +412,7 @@ export function DraggableStar({
                   : "left-full top-1/2 -translate-y-1/2 ml-8 w-80 max-h-[85vh] overflow-y-auto"
               }`}
             >
-              <div className="bg-purple-100 text-primary p-2.5 rounded-2xl">
+              <div className={`bg-purple-100 text-primary p-2.5 rounded-2xl ${alert.type === "water" ? "animate-spin" : ""}`}>
                 <Bell className="h-6 w-6" />
               </div>
               
