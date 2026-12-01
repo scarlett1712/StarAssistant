@@ -68,6 +68,7 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
 
   if (variant === "month") {
     const monthTextColor = contrastTextColor(background);
+    const monthTime = format(new Date(task.startAt), "HH:mm");
     return (
       <motion.div
         {...dragProps}
@@ -76,8 +77,10 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
           "task-card-ref flex select-none items-center justify-between gap-1 rounded-lg border border-yellow-200/25 p-1.5 text-2xs shadow-sm",
           cursor,
         )}
+        title={`${task.title} (${monthTime})`}
       >
         <span style={{ color: monthTextColor }} className={cn("flex-1 truncate font-bold", done && "line-through opacity-50")}>📌 {task.title}</span>
+        <span style={{ color: monthTextColor }} className="shrink-0 text-[9px] font-semibold opacity-75">{monthTime}</span>
         <div className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotClass)} />
       </motion.div>
     );
@@ -111,25 +114,18 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
       )}
       title={`${task.title} (${time})${task.description ? " - " + task.description : ""}`}
     >
-      <div className="flex min-h-0 flex-1 select-none flex-col justify-center overflow-y-auto text-left">
-        <div className="flex items-start justify-between gap-1.5 min-w-0">
-          <p
-            className={cn(
-              isCompactHeight ? "text-xs leading-tight" : "break-words",
-              "font-bold min-w-0 flex-1 break-words",
-              !isCompactHeight && classes.title,
-              done && "line-through opacity-70",
-            )}
-            style={{ color: textColor }}
-          >
-            📌 {task.title}
-          </p>
-          {isCompactHeight && (
-            <span className="shrink-0 text-2xs font-semibold opacity-80" style={{ color: textColor }}>
-              {time}
-            </span>
+      <div className="flex min-h-0 flex-1 select-none flex-col justify-start overflow-y-auto text-left">
+        <p
+          className={cn(
+            isCompactHeight ? "text-xs leading-tight" : "break-words",
+            "font-bold min-w-0 break-words",
+            !isCompactHeight && classes.title,
+            done && "line-through opacity-70",
           )}
-        </div>
+          style={{ color: textColor }}
+        >
+          📌 {task.title}
+        </p>
         {showDescription && (
           <p
             className={cn("whitespace-pre-wrap break-words font-medium leading-tight opacity-80", classes.description)}
@@ -139,15 +135,13 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
           </p>
         )}
       </div>
-      {!isCompactHeight && (
-        <div className={cn("flex shrink-0 items-center justify-between border-t border-black/5", classes.footer)}>
-          <span className={cn("flex items-center truncate font-semibold", classes.time)} style={{ color: textColor, opacity: 0.85 }}>
-            <Clock className={cn("shrink-0", classes.clock)} />
-            <span className="truncate">{time}</span>
-          </span>
-          <div className={cn("shrink-0 rounded-full", classes.dot, dotClass)} />
-        </div>
-      )}
+      <div className={cn("flex shrink-0 items-center justify-between border-t border-black/5", classes.footer)}>
+        <span className={cn("flex items-center truncate font-semibold", classes.time)} style={{ color: textColor, opacity: 0.85 }}>
+          <Clock className={cn("shrink-0", classes.clock)} />
+          <span className="truncate">{time}</span>
+        </span>
+        <div className={cn("shrink-0 rounded-full", classes.dot, dotClass)} />
+      </div>
     </motion.div>
   );
 }
