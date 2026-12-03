@@ -51,9 +51,14 @@ export const notificationRepository = {
           ...ofUser,
           completed: false,
           notification: true,
-          dueAt: { not: null, gte: windows.task.start, lte: windows.task.end },
+          // A single task is selected by its deadline. A repeating task is selected whatever its first deadline was,
+          // and the domain layer finds the occurrences inside the window.
+          OR: [
+            { dueAt: { not: null, gte: windows.task.start, lte: windows.task.end } },
+            { AND: [{ recurrence: { not: null } }, { recurrence: { not: "NONE" } }] },
+          ],
         },
-        select: { id: true, userId: true, title: true, dueAt: true },
+        select: { id: true, userId: true, title: true, dueAt: true, createdAt: true, recurrence: true, recurrenceEnd: true },
       }),
       db.calendarEvent.findMany({
         // Fetch nonrecurring events starting in the window. The domain layer expands recurring events.
@@ -90,17 +95,37 @@ export const notificationRepository = {
     return { tasks, events, waterSlots, waterLogs };
   },
 
-  /** Mark reminders as sent and return only newly recorded keys for delivery. */
+  /**
+   * Mark reminders as sent and return only the keys this call recorded.
+   *
+   * The insert itself reports which rows it created (createManyAndReturn with skipDuplicates returns only new rows), so
+   * of two runs that find the same reminder at the same moment, such as the cron job and an app-open sync, exactly one
+   * gets the key. Reading the log first and inserting afterwards let both see "not sent yet" and both deliver.
+   */
   async claimReminderKeys(keys: string[]): Promise<Set<string>> {
     const unique = [...new Set(keys)];
     if (unique.length === 0) return new Set();
-    const sent = await db.reminderNotificationLog.findMany({ where: { key: { in: unique } }, select: { key: true } });
-    const sentKeys = new Set(sent.map((row) => row.key));
-    const fresh = unique.filter((key) => !sentKeys.has(key));
-    if (fresh.length > 0) {
-      await db.reminderNotificationLog.createMany({ data: fresh.map((key) => ({ key })), skipDuplicates: true });
-    }
-    return new Set(fresh);
+    const created = await db.reminderNotificationLog.createManyAndReturn({
+      data: unique.map((key) => ({ key })),
+      skipDuplicates: true,
+      select: { key: true },
+    });
+    return new Set(created.map((row) => row.key));
+  },
+
+  /** Forget claimed reminders whose delivery failed, so the next run tries them again. */
+  async releaseReminderKeys(keys: string[]) {
+    if (keys.length === 0) return;
+    await db.reminderNotificationLog.deleteMany({ where: { key: { in: keys } } });
+  },
+
+  /** Notification preferences of the given users. Users who never saved settings have no row. */
+  async findNotificationPreferences(userIds: string[]) {
+    if (userIds.length === 0) return [];
+    return db.userSettings.findMany({
+      where: { userId: { in: userIds } },
+      select: { userId: true, notificationsEnabled: true, quietHoursEnabled: true, quietStart: true, quietEnd: true },
+    });
   },
 
   /** Remove sent markers older than before, outside all reminder windows. */

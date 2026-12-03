@@ -55,12 +55,21 @@ export function useBudgetMonth() {
   };
 
   useEffect(() => {
+    // Show the loading state while another month is fetched. Without it the screen kept the previous month's accounts,
+    // goals and transactions under the new month's name, and a goal edited then was saved against the wrong month.
+    setLoading(true);
     fetchData();
   }, [userId, currentYear, currentMonth]);
 
   useDataSync(() => fetchData(), { domains: ["budget"] });
 
-  // Load annual transactions while viewing the annual report and refresh them when the monthly data changes.
+  // Load annual transactions while viewing the annual report. `yearRefresh` changes when the monthly data changes
+  // (a transaction was added, edited or deleted), which is when the annual figures can be out of date. The monthly
+  // array itself is not a dependency: every fetch builds a new one, which re-downloaded the whole year after every
+  // focus change even when nothing had changed.
+  const [yearRefresh, setYearRefresh] = useState(0);
+  useDataSync(() => setYearRefresh((n) => n + 1), { domains: ["budget"] });
+
   useEffect(() => {
     if (reportRange !== "year" || !userId) return;
     const signal = nextYearSignal();
@@ -69,6 +78,6 @@ export function useBudgetMonth() {
       .catch((e) => {
         if (!isAbortError(e)) toast.error(apiErrorMessage(e, tBudget("toast.loadFailed")));
       });
-  }, [reportRange, currentYear, userId, transactions, nextYearSignal, toast, tBudget]);
+  }, [reportRange, currentYear, userId, yearRefresh, nextYearSignal, toast, tBudget]);
   return { currentYear, setCurrentYear, currentMonth, setCurrentMonth, accounts, categories, goals, setGoals, transactions, loading, reportRange, setReportRange, yearTransactions, fetchData };
 }

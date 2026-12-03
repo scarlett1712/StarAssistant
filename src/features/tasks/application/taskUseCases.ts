@@ -27,7 +27,7 @@ export async function listTasks(userId: string, window: TaskWindow = {}) {
   const defaults = defaultSeriesWindow();
   const windowStart = window.start ?? defaults.start;
   const windowEnd = window.end ?? defaults.end;
-  const tasks = await taskRepository.findAll(userId);
+  const tasks = await taskRepository.findInWindow(userId, windowStart, windowEnd);
   return tasks.flatMap((task) => generateRecurringTaskInstances(task, windowStart, windowEnd));
 }
 

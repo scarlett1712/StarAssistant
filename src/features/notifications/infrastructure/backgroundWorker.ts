@@ -1,6 +1,6 @@
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import path from "path";
-import { claimDueReminders, sendReminderPush } from "@/features/notifications/application/notificationUseCases";
+import { deliverReminderBatch } from "@/features/notifications/application/notificationUseCases";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -10,10 +10,10 @@ export function startBackgroundWorker() {
 
   setInterval(async () => {
     try {
-      for (const reminder of await claimDueReminders(new Date())) {
-        triggerNotification(reminder.notice.title, reminder.notice.message);
-        void sendReminderPush(reminder);
-      }
+      // The same claim, delivery and retry rules as the cron job. Each reminder also pops a desktop notice.
+      await deliverReminderBatch(new Date(), undefined, (reminder) =>
+        triggerNotification(reminder.notice.title, reminder.notice.message),
+      );
     } catch (e) {
       console.error("[Background Worker] Error checking notifications:", e);
     }
@@ -27,13 +27,18 @@ function triggerNotification(title: string, message: string) {
   }
 
   const scriptPath = path.join(process.cwd(), "src/features/notifications/infrastructure/notify.ps1");
-  // Strip characters with special meaning in PowerShell or cmd command strings.
-  const safe = (value: string) => value.replace(/[`"$%]/g, "");
-  const cmd = `powershell -ExecutionPolicy Bypass -File "${scriptPath}" -Title "${safe(title)}" -Message "${safe(message)}"`;
 
-  exec(cmd, (error) => {
-    if (error) {
-      console.error(`[Background Worker] Notification failed: ${error.message}`);
-    }
-  });
+  // The title and message come from what users type (a task name, an event title). Passing them as separate arguments
+  // means they are data, never part of a command line, so no character in them can be run as a command. Building one
+  // string for a shell and stripping a few "dangerous" characters is a blocklist, and blocklists miss things.
+  execFile(
+    "powershell",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Title", title, "-Message", message],
+    { windowsHide: true, timeout: 15_000 },
+    (error) => {
+      if (error) {
+        console.error(`[Background Worker] Notification failed: ${error.message}`);
+      }
+    },
+  );
 }

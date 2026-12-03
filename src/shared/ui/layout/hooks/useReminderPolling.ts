@@ -12,6 +12,25 @@ import { STORAGE_KEYS } from "@/shared/client/storageKeys";
 /** Reminder polling interval. */
 const POLL_INTERVAL_MS = 30000;
 
+/** Only one tab of the app polls at a time. Every tab asking would triple the requests and repeat each reminder. */
+const POLL_LOCK_NAME = "star-reminder-polling";
+
+/**
+ * Run `work` only while this tab holds the polling lock. Browsers that have no Web Locks API simply poll in every tab,
+ * which is what happened before and is still correct, only more wasteful.
+ */
+function withPollingLock(work: () => void): void {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks) {
+    work();
+    return;
+  }
+  // ifAvailable: do nothing, instead of queueing up, when another tab is already doing it this round.
+  void locks.request(POLL_LOCK_NAME, { ifAvailable: true }, async (lock) => {
+    if (lock) work();
+  });
+}
+
 /**
  * While signed in, ask the server every 30 seconds to push due reminders. Also check upcoming tasks,
  * events and water slots locally to display device notifications and emit star-notification events.
@@ -51,6 +70,9 @@ export function useReminderPolling(userId: string | null) {
     if (!userId) return;
 
     const checkNotifications = async () => {
+      // A hidden tab has nobody to show a reminder to, and the server pushes to the device anyway. Skipping it stops
+      // a background tab from calling three endpoints every 30 seconds for hours.
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       try {
         const now = new Date();
 
@@ -140,12 +162,24 @@ export function useReminderPolling(userId: string | null) {
       }
     };
 
+    const poll = () => withPollingLock(() => void checkNotifications());
+
     // Initial check
-    checkNotifications();
+    poll();
 
     // Check every 30 seconds
-    const interval = setInterval(checkNotifications, POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
+    const interval = setInterval(poll, POLL_INTERVAL_MS);
+
+    // A tab that was hidden missed its checks. Catch up as soon as it is shown again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") poll();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
     // Depend on the user ID. The session object changes when the tab regains focus and would restart polling.
   }, [userId, tShell, tc]);
 }

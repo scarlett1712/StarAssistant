@@ -50,20 +50,47 @@ export function getNextRecurrenceDate(date: Date, recurrence: RecurrenceType): D
   return date;
 }
 
+/**
+ * The nth occurrence (0 = the first) of a series that starts at `start`.
+ *
+ * Monthly series are computed from the original start date each time, never from the previous occurrence. Stepping one
+ * month from the previous occurrence loses the original day: an event on the 31st becomes the 28th in February, and
+ * then stays on the 28th for ever, because "28th plus one month" is the 28th. Counting from the 31st gives the last
+ * day of short months and the 31st again in the others. Daily and weekly steps are exact, so they add n periods.
+ */
+export function nthOccurrence(start: Date, recurrence: RecurrenceType, n: number): Date {
+  if (n === 0) return new Date(start);
+  if (recurrence === "DAILY") return addDays(start, n);
+  if (recurrence === "WEEKLY") return addWeeks(start, n);
+  if (recurrence === "MONTHLY") return addAppMonths(start, n);
+  return new Date(start);
+}
+
 const FIXED_PERIOD_DAYS: Partial<Record<string, number>> = { DAILY: 1, WEEKLY: 7 };
 
 /**
- * For daily and weekly series, jump directly to the last occurrence before windowStart to avoid stepping through
- * every occurrence since the start of a long-running series.
- * Adding k days at once gives the same result as applying addDays(d, 1) k times.
- * Step monthly series one month at a time to preserve occurrence dates. This takes only 12 steps per year.
+ * Index of the occurrence to start from, so that a long-running series is not stepped through from its very first
+ * occurrence. Daily and weekly series jump straight to just before windowStart: n periods at once gives the same
+ * result as stepping one at a time. Monthly series start one month before the window opens, found by counting calendar
+ * months, because their length varies.
  */
-function fastForward(start: Date, windowStart: Date, recurrence: RecurrenceType): Date {
+function firstIndexToVisit(start: Date, windowStart: Date, recurrence: RecurrenceType): number {
+  if (start >= windowStart) return 0;
   const periodDays = recurrence ? FIXED_PERIOD_DAYS[recurrence] : undefined;
-  if (!periodDays || start >= windowStart) return start;
-  const periods = Math.floor((windowStart.getTime() - start.getTime()) / (periodDays * 24 * 60 * 60 * 1000));
-  return periods > 1 ? addDays(start, (periods - 1) * periodDays) : start;
+  if (periodDays) {
+    const periods = Math.floor((windowStart.getTime() - start.getTime()) / (periodDays * 24 * 60 * 60 * 1000));
+    return Math.max(periods - 1, 0);
+  }
+  if (recurrence === "MONTHLY") {
+    // Months between the two dates, rounded down, then one earlier so an occurrence just before the window is not skipped.
+    const monthsApart = (windowStart.getUTCFullYear() - start.getUTCFullYear()) * 12 + (windowStart.getUTCMonth() - start.getUTCMonth());
+    return Math.max(monthsApart - 1, 0);
+  }
+  return 0;
 }
+
+/** Occurrences are numbered from 0. Stop expanding a runaway series after this many in one request. */
+const MAX_OCCURRENCES_PER_SERIES = 5000;
 
 export interface SeriesWindow {
   start: Date;
@@ -94,11 +121,22 @@ export function expandSeries<T extends RecurringItem>(
     return [item as GeneratedInstance<T>];
   }
 
-  const instances: GeneratedInstance<T>[] = [];
-  let currentStart = fastForward(getStart(item), window.start, recurrence);
-  const limitDate = item.recurrenceEnd ? new Date(item.recurrenceEnd) : defaultOpenEndLimit();
+  if (!["DAILY", "WEEKLY", "MONTHLY"].includes(recurrence)) {
+    // An unknown rule has one occurrence: the start itself.
+    const only = getStart(item);
+    return only >= window.start && only <= window.end
+      ? [{ ...item, id: instanceId(item.id, only), isRecurringInstance: true, originalId: item.id, ...toInstance(item, new Date(only)) }]
+      : [];
+  }
 
-  while (currentStart <= limitDate && currentStart <= window.end) {
+  const instances: GeneratedInstance<T>[] = [];
+  const seriesStart = getStart(item);
+  const limitDate = item.recurrenceEnd ? new Date(item.recurrenceEnd) : defaultOpenEndLimit();
+  const first = firstIndexToVisit(seriesStart, window.start, recurrence);
+
+  for (let n = first; n < first + MAX_OCCURRENCES_PER_SERIES; n++) {
+    const currentStart = nthOccurrence(seriesStart, recurrence, n);
+    if (currentStart > limitDate || currentStart > window.end) break;
     if (currentStart >= window.start) {
       instances.push({
         ...item,
@@ -107,11 +145,6 @@ export function expandSeries<T extends RecurringItem>(
         originalId: item.id,
         ...toInstance(item, new Date(currentStart)),
       });
-    }
-
-    currentStart = getNextRecurrenceDate(currentStart, recurrence);
-    if (!["DAILY", "WEEKLY", "MONTHLY"].includes(recurrence)) {
-      break;
     }
   }
 

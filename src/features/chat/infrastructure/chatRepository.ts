@@ -61,7 +61,7 @@ export const chatRepository = {
   },
 
   async loadUserSnapshot(userId: string, todayStart: Date) {
-    const [profile, user, todayMeals, todayWater, pendingTasks, accounts] = await Promise.all([
+    const [profile, user, todayMeals, todayWater, pendingTasks, pendingTaskCount, accounts] = await Promise.all([
       db.profile.findUnique({ where: { userId } }),
       db.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }),
       db.mealEntry.findMany({
@@ -74,15 +74,19 @@ export const chatRepository = {
       }),
       db.taskItem.findMany({
         where: { userId, completed: false },
+        // The most urgent first. Without an order the six returned were whichever the database happened to find, so a
+        // user with twenty tasks was told about six unrelated ones. Tasks without a deadline come last.
+        orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
         take: 6,
         select: { title: true, dueAt: true },
       }),
+      db.taskItem.count({ where: { userId, completed: false } }),
       db.budgetAccount.findMany({
         where: { userId },
         select: { name: true, balance: true },
       }),
     ]);
-    return { userName: user?.name, profile, todayMeals, todayWater, pendingTasks, accounts };
+    return { userName: user?.name, profile, todayMeals, todayWater, pendingTasks, pendingTaskCount, accounts };
   },
 
   waterLogsSince(userId: string, since: Date) {

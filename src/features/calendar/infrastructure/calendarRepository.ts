@@ -5,9 +5,29 @@ import type { SeriesWrite } from "@/shared/domain/recurringSeries";
 import { applySeriesWrites } from "@/shared/infrastructure/seriesWrites";
 
 export const calendarRepository = {
-  findAll(userId: string) {
+  /**
+   * Events that can appear in [start, end]: single events that overlap the window, and every repeating series that
+   * has begun by its end and has not finished before its start. Series are expanded into occurrences afterwards, so the
+   * database no longer returns (and the server no longer filters) a user's entire history for a one-month view.
+   */
+  findInWindow(userId: string, start: Date, end: Date) {
     return db.calendarEvent.findMany({
-      where: { userId },
+      where: {
+        userId,
+        OR: [
+          // A single event, or one with no repeat rule, overlapping the window.
+          { AND: [{ OR: [{ recurrence: null }, { recurrence: "NONE" }] }, { startAt: { lte: end } }, { endAt: { gte: start } }] },
+          // A repeating series that has started and has not ended before the window opens.
+          {
+            AND: [
+              { recurrence: { not: null } },
+              { recurrence: { not: "NONE" } },
+              { startAt: { lte: end } },
+              { OR: [{ recurrenceEnd: null }, { recurrenceEnd: { gte: start } }] },
+            ],
+          },
+        ],
+      },
       orderBy: { startAt: "asc" },
     });
   },

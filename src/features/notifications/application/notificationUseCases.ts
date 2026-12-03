@@ -5,6 +5,7 @@ import { pruneRateLimits } from "@/shared/infrastructure/sharedRateLimiter";
 import { getVapidPublicKey as readVapidPublicKey, sendPushToUser } from "@/shared/infrastructure/webpush";
 import {
   reminderWindows,
+  respectNotificationPreferences,
   selectDueReminders,
   vietnamClock,
   waterLogsSince,
@@ -85,7 +86,14 @@ export async function findDueReminders(now: Date, userId?: string): Promise<DueR
     waterLogsSince(now),
     userId,
   );
-  return selectDueReminders(now, candidates, getApiTranslator());
+  const due = selectDueReminders(now, candidates, getApiTranslator());
+  if (due.length === 0) return due;
+
+  // Honour each user's Settings. The switch and the quiet hours used to be saved but never read on the server, so
+  // reminders kept arriving after the user turned them off.
+  const rows = await notificationRepository.findNotificationPreferences([...new Set(due.map((reminder) => reminder.userId))]);
+  const preferences = new Map(rows.map((row) => [row.userId, row]));
+  return respectNotificationPreferences(due, preferences, now);
 }
 
 /**
@@ -98,22 +106,50 @@ export async function claimDueReminders(now: Date, userId?: string): Promise<Due
   return reminders.filter((reminder) => fresh.has(reminder.key));
 }
 
-/** Attempt a reminder push. A delivery failure should not block other reminders. */
-export async function sendReminderPush(reminder: DueReminder): Promise<void> {
-  await sendPushToUser(reminder.userId, {
-    title: reminder.push.title,
-    body: reminder.push.body,
-    data: { url: reminder.push.url },
-  }).catch(() => {});
+/**
+ * Attempt a reminder push. A delivery failure should not block other reminders.
+ * Returns true when the reminder reached nobody because delivery itself failed, so that it is worth trying again.
+ * Having no registered device is not a failure to retry: there is nobody to deliver to.
+ */
+export async function sendReminderPush(reminder: DueReminder): Promise<boolean> {
+  try {
+    const result = await sendPushToUser(reminder.userId, {
+      title: reminder.push.title,
+      body: reminder.push.body,
+      data: { url: reminder.push.url },
+    });
+    return result.sent === 0 && result.failed > 0;
+  } catch {
+    return true;
+  }
 }
 
-async function deliverReminders(now: Date, userId?: string): Promise<ReminderCounts> {
+/**
+ * Claim and deliver the reminders due at now, retrying later any whose delivery failed. Used by the cron job, the
+ * app-open sync and the development worker, so all three behave the same. `onClaimed` runs once per claimed reminder
+ * before delivery, for example to show a desktop notice.
+ */
+export async function deliverReminderBatch(
+  now: Date,
+  userId?: string,
+  onClaimed?: (reminder: DueReminder) => void,
+): Promise<ReminderCounts> {
+  return deliverReminders(now, userId, onClaimed);
+}
+
+async function deliverReminders(now: Date, userId?: string, onClaimed?: (reminder: DueReminder) => void): Promise<ReminderCounts> {
   const processed: ReminderCounts = { tasks: 0, events: 0, water: 0 };
   const counterOf = { task: "tasks", event: "events", water: "water" } as const;
 
   const reminders = await claimDueReminders(now, userId);
+  if (onClaimed) for (const reminder of reminders) onClaimed(reminder);
   // sendReminderPush handles its own failures, allowing parallel delivery.
-  await Promise.all(reminders.map(sendReminderPush));
+  const needsRetry = await Promise.all(reminders.map(sendReminderPush));
+  // A reminder is marked sent before delivery, so a failed delivery would otherwise be lost for good. Release those
+  // so the next run, still inside the reminder window, tries again.
+  await notificationRepository
+    .releaseReminderKeys(reminders.filter((_, index) => needsRetry[index]).map((reminder) => reminder.key))
+    .catch((error) => console.error("Failed to release reminders for retry:", error));
   for (const reminder of reminders) processed[counterOf[reminder.kind]]++;
   return processed;
 }

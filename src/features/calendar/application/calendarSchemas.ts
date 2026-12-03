@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { messageKey } from "@/shared/application/errors";
-import { clearableDate, nullableText as text, optionalDate, optionalFlag, recurrenceField, INVALID_DATE_MESSAGE } from "@/shared/application/schemaFields";
+import { boundedRecurrenceEnd, nullableText as text, optionalDate, optionalFlag, recurrenceField, INVALID_DATE_MESSAGE } from "@/shared/application/schemaFields";
 import type { CalendarEventPatch } from "../domain/eventSeries";
 
 const MISSING_EVENT_ID = messageKey("calendar.event.missingId");
@@ -16,7 +16,7 @@ const eventFields = {
   notification: optionalFlag,
   noteColor: text(messageKey("calendar.event.invalidNoteColor")),
   recurrence: recurrenceField(messageKey("calendar.event.invalidRecurrence")),
-  recurrenceEnd: clearableDate,
+  recurrenceEnd: boundedRecurrenceEnd,
 };
 
 export const createCalendarEventSchema = z.object(

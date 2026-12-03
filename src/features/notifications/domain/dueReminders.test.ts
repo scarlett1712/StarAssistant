@@ -195,3 +195,120 @@ describe("selectDueReminders", () => {
     expect(waterLogsSince(NOW).getTime()).toBeLessThanOrEqual(new Date("2026-03-10T00:30:00Z").getTime());
   });
 });
+
+describe("reminders for repeating tasks", async () => {
+  const { getApiTranslator } = await import("@/shared/i18n/apiTranslator");
+  const { selectDueReminders } = await import("./dueReminders");
+  const t = getApiTranslator();
+  const NOW = new Date("2026-12-10T02:00:00Z"); // 09:00 in Vietnam.
+  const empty = { events: [], waterSlots: [], waterLogs: [] };
+
+  it("reminds at a later occurrence of a daily task whose first deadline was long ago", () => {
+    const task = {
+      id: "t1",
+      userId: "u1",
+      title: "Uống vitamin",
+      dueAt: new Date("2026-12-01T02:00:00Z"), // First deadline: nine days earlier, the same time of day.
+      recurrence: "DAILY",
+      recurrenceEnd: null,
+    };
+
+    const reminders = selectDueReminders(NOW, { ...empty, tasks: [task] }, t);
+
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0].key).toBe(`task_t1_${NOW.getTime()}`);
+  });
+
+  it("gives every occurrence its own key, so one delivered reminder never blocks the next day's", () => {
+    const task = { id: "t1", userId: "u1", title: "x", dueAt: new Date("2026-12-01T02:00:00Z"), recurrence: "DAILY" };
+    const today = selectDueReminders(NOW, { ...empty, tasks: [task] }, t)[0].key;
+    const tomorrow = selectDueReminders(new Date(NOW.getTime() + 24 * 3_600_000), { ...empty, tasks: [task] }, t)[0].key;
+
+    expect(today).not.toBe(tomorrow);
+  });
+
+  it("does not remind when no occurrence falls in the window", () => {
+    const task = { id: "t1", userId: "u1", title: "x", dueAt: new Date("2026-12-01T05:00:00Z"), recurrence: "DAILY" };
+
+    expect(selectDueReminders(NOW, { ...empty, tasks: [task] }, t)).toEqual([]);
+  });
+
+  it("stops after the repeat end date", () => {
+    const task = {
+      id: "t1",
+      userId: "u1",
+      title: "x",
+      dueAt: new Date("2026-12-01T02:00:00Z"),
+      recurrence: "DAILY",
+      recurrenceEnd: new Date("2026-12-05T00:00:00Z"),
+    };
+
+    expect(selectDueReminders(NOW, { ...empty, tasks: [task] }, t)).toEqual([]);
+  });
+
+  it("repeats weekly and monthly tasks too", () => {
+    const weekly = { id: "w", userId: "u1", title: "x", dueAt: new Date("2026-11-26T02:00:00Z"), recurrence: "WEEKLY" };
+    const monthly = { id: "m", userId: "u1", title: "x", dueAt: new Date("2026-11-10T02:00:00Z"), recurrence: "MONTHLY" };
+
+    const keys = selectDueReminders(NOW, { ...empty, tasks: [weekly, monthly] }, t).map((r) => r.key);
+
+    expect(keys).toEqual([`task_w_${NOW.getTime()}`, `task_m_${NOW.getTime()}`]);
+  });
+
+  it("still handles a single task by its deadline", () => {
+    const single = { id: "s", userId: "u1", title: "x", dueAt: new Date(NOW.getTime() + 5 * 60_000), recurrence: null };
+
+    expect(selectDueReminders(NOW, { ...empty, tasks: [single] }, t).map((r) => r.key)).toEqual([
+      `task_s_${NOW.getTime() + 5 * 60_000}`,
+    ]);
+  });
+});
+
+describe("respectNotificationPreferences", async () => {
+  const { respectNotificationPreferences } = await import("./dueReminders");
+  const reminder = (userId: string) => ({
+    kind: "water" as const,
+    userId,
+    key: `k_${userId}`,
+    push: { title: "t", body: "b", url: "/" },
+    notice: { title: "t", message: "m" },
+  });
+  const on = { notificationsEnabled: true, quietHoursEnabled: false, quietStart: "23:00", quietEnd: "07:00" };
+  // 02:00 UTC is 09:00 in Vietnam. 17:00 UTC is 00:00 the next day in Vietnam.
+  const morningVn = new Date("2026-12-10T02:00:00Z");
+  const midnightVn = new Date("2026-12-10T17:00:00Z");
+
+  it("drops reminders for a user who turned notifications off", () => {
+    const result = respectNotificationPreferences([reminder("a"), reminder("b")], new Map([["a", { ...on, notificationsEnabled: false }]]), morningVn);
+
+    expect(result.map((r) => r.userId)).toEqual(["b"]);
+  });
+
+  it("treats a user who never saved settings as having notifications on", () => {
+    expect(respectNotificationPreferences([reminder("a")], new Map(), morningVn)).toHaveLength(1);
+  });
+
+  it("holds reminders back during quiet hours, reading the clock in Vietnam time and not the server's UTC", () => {
+    const quiet = new Map([["a", { ...on, quietHoursEnabled: true }]]);
+
+    // 17:00 UTC looks like early evening to a UTC server, but it is midnight for the user: inside 23:00-07:00.
+    expect(respectNotificationPreferences([reminder("a")], quiet, midnightVn)).toEqual([]);
+    // 02:00 UTC is 09:00 for the user: outside the quiet hours.
+    expect(respectNotificationPreferences([reminder("a")], quiet, morningVn)).toHaveLength(1);
+  });
+
+  it("ignores the quiet hours when they are switched off", () => {
+    const off = new Map([["a", { ...on, quietHoursEnabled: false }]]);
+
+    expect(respectNotificationPreferences([reminder("a")], off, midnightVn)).toHaveLength(1);
+  });
+
+  it("applies each user's own preferences", () => {
+    const prefs = new Map([
+      ["quiet", { ...on, quietHoursEnabled: true }],
+      ["open", on],
+    ]);
+
+    expect(respectNotificationPreferences([reminder("quiet"), reminder("open")], prefs, midnightVn).map((r) => r.userId)).toEqual(["open"]);
+  });
+});

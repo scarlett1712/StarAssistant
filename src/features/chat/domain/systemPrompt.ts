@@ -88,12 +88,22 @@ export interface UserSnapshot {
   todayMeals: { mealName: string; calories: number | null }[];
   todayWater: { amountMl: number | null }[];
   pendingTasks: { title: string }[];
+  /**
+   * How many unfinished tasks there are in all. `pendingTasks` holds only the most urgent few, so its length is not
+   * the total. Omitted by older callers, which fall back to the list length.
+   */
+  pendingTaskCount?: number;
   accounts: { balance: number | null }[];
 }
 
 /** Combine the system prompt with the current time and a summary of the user's data for today. */
 export function buildDynamicSystemPrompt(snapshot: UserSnapshot, now: Date = new Date()): string {
   const { userName, profile, todayMeals, todayWater, pendingTasks, accounts } = snapshot;
+  const pendingTotal = snapshot.pendingTaskCount ?? pendingTasks.length;
+  const pendingListed =
+    pendingTotal > pendingTasks.length
+      ? `${pendingTasks.map((t) => t.title).join(", ")} (và ${pendingTotal - pendingTasks.length} việc nữa, hãy gọi \`get_tasks_and_events\` nếu cần xem hết)`
+      : pendingTasks.map((t) => t.title).join(", ") || "Đã xong hết việc!";
   const totalCaloriesToday = todayMeals.reduce((acc, m) => acc + (m.calories || 0), 0);
   const totalWaterToday = todayWater.reduce((acc, w) => acc + (w.amountMl || 0), 0);
   const totalBalance = accounts.reduce((acc, a) => acc + (a.balance || 0), 0);
@@ -102,18 +112,19 @@ export function buildDynamicSystemPrompt(snapshot: UserSnapshot, now: Date = new
   return `${SYSTEM_PROMPT}
 
 MỐC THỜI GIAN THỰC TẾ:
-- Thời gian hiện tại hệ thống (Local Time): ${currentLocalTime} (UTC: ${now.toISOString()}). Bạn hãy luôn sử dụng mốc thời gian này để tính toán các ngày thứ trong tuần, tháng, năm cho chính xác. Hôm nay là năm 2026.
+- Thời gian hiện tại hệ thống (Local Time): ${currentLocalTime} (UTC: ${now.toISOString()}). Bạn hãy luôn sử dụng mốc thời gian này để tính toán các ngày thứ trong tuần, tháng, năm cho chính xác.
 
 TRÍ NHỚ & DỮ LIỆU HIỆN TẠI CỦA NGƯỜI DÙNG (${userName || "Người dùng"}):
 - Tên người dùng: ${userName || "Bạn"}
 - Thể trạng: Giới tính ${profile?.gender || "chưa rõ"}, Cân nặng ${profile?.weightKg || "?"}kg, Chiều cao ${profile?.heightCm || "?"}cm.
 - Dinh dưỡng hôm nay: Đã nạp ${totalCaloriesToday} kcal ${todayMeals.length > 0 ? `(Gồm: ${todayMeals.map(m => `${m.mealName} ${m.calories}kcal`).join(", ")})` : "(Chưa ghi nhận món nào)"} / Mục tiêu: ${profile?.dailyCalories || 2000} kcal.
 - Lượng nước uống hôm nay: ${totalWaterToday} ml.
-- Nhiệm vụ cần làm (${pendingTasks.length} việc): ${pendingTasks.map(t => t.title).join(", ") || "Đã xong hết việc!"}.
+- Nhiệm vụ cần làm (${pendingTotal} việc, đây là những việc gấp nhất): ${pendingListed}.
 - Tổng số dư tài chính: ${totalBalance.toLocaleString("vi-VN")} đ.
 
 QUY TẮC PHẢN HỒI THÔNG MINH & NHANH CHÓNG:
 1. Bạn ĐÃ CÓ SẴN các dữ liệu trên trong trí nhớ. Nếu người dùng hỏi tình hình của bản thân ("tôi uống bao nhiêu nước rồi", "tôi ăn bao nhiêu calo", "còn việc gì không", "tổng tiền tôi có",...), HÃY TRẢ LỜI NGAY từ trí nhớ trên, KHÔNG CẦN gọi tool lại giúp phản hồi tức thì và chính xác!
 2. Khi người dùng hỏi tin tức, thời tiết, sự kiện ngoài đời, tin mới (ví dụ: "dạo này Hà Nội có sự kiện gì", "tin tức hôm nay", "thời tiết"): BẮT BUỘC gọi công cụ \`search_web\` để tìm kiếm thông tin mới nhất trên báo chí rồi tổng hợp trả lời cho người dùng thật chi tiết và tự nhiên!
-3. Khi người dùng ra lệnh thêm/sửa dữ liệu (uống nước, ăn món, thêm task, thêm chi tiêu): Gọi các công cụ tương ứng để thực hiện ngay lập tức.`;
+3. Khi người dùng ra lệnh thêm dữ liệu (uống nước, ăn món, thêm task, thêm sự kiện, thêm chi tiêu): Gọi các công cụ tương ứng để thực hiện ngay lập tức.
+4. Bạn CHỈ có công cụ để THÊM dữ liệu, chưa có công cụ sửa, xóa hay đánh dấu hoàn thành. Nếu người dùng nhờ sửa, xóa hoặc đánh dấu xong một mục, hãy nói thật là Star chưa làm được và hướng dẫn họ thao tác trong màn hình tương ứng. Tuyệt đối không nói rằng đã sửa hay đã xóa khi chưa có công cụ nào làm việc đó.`;
 }

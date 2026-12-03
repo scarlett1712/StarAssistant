@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../infrastructure/calendarRepository", () => ({
   calendarRepository: {
-    findAll: vi.fn(),
+    findInWindow: vi.fn(),
     findById: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
@@ -61,9 +61,36 @@ describe("calendar use cases", () => {
   afterEach(() => vi.useRealTimers());
 
   it("listCalendarEvents expands recurring events", async () => {
-    vi.mocked(calendarRepository.findAll).mockResolvedValue([event]);
+    vi.mocked(calendarRepository.findInWindow).mockResolvedValue([event]);
     const items = await listCalendarEvents("u1", { start: at(1), end: at(2) });
     expect(items.map((i) => i.id)).toEqual([instanceId(at(1)), instanceId(at(2))]);
+  });
+
+  it("asks the database only for events that can appear in the window", async () => {
+    vi.mocked(calendarRepository.findInWindow).mockResolvedValue([]);
+
+    await listCalendarEvents("u1", { start: at(1), end: at(9) });
+
+    expect(calendarRepository.findInWindow).toHaveBeenCalledWith("u1", at(1), at(9));
+  });
+
+  it("does not return a single event that falls outside the window", async () => {
+    const single = { ...event, id: "s1", recurrence: null, startAt: at(20, 9), endAt: at(20, 10) };
+    const inside = { ...event, id: "s2", recurrence: null, startAt: at(2, 9), endAt: at(2, 10) };
+    vi.mocked(calendarRepository.findInWindow).mockResolvedValue([single, inside]);
+
+    const items = await listCalendarEvents("u1", { start: at(1), end: at(5) });
+
+    expect(items.map((i) => i.id)).toEqual(["s2"]);
+  });
+
+  it("keeps a single event that began before the window but is still running", async () => {
+    const running = { ...event, id: "r1", recurrence: null, startAt: at(1, 22), endAt: at(2, 6) };
+    vi.mocked(calendarRepository.findInWindow).mockResolvedValue([running]);
+
+    const items = await listCalendarEvents("u1", { start: at(2, 0), end: at(5) });
+
+    expect(items.map((i) => i.id)).toEqual(["r1"]);
   });
 
   it("createCalendarEvent keeps tagId as sent and defaults the rest", async () => {
@@ -109,6 +136,64 @@ describe("calendar use cases", () => {
       vi.mocked(calendarRepository.findById).mockResolvedValue({ ...event, recurrenceEnd: at(1, 12) });
       await updateCalendarEvent("u1", { id: "e1" }, "one");
       expect(writesOf(1)[0]).toEqual({ op: "deleteParent" });
+    });
+
+    describe("an end before the start", () => {
+      const plain = { ...event, recurrence: null };
+      beforeEach(() => vi.mocked(calendarRepository.findById).mockResolvedValue(plain));
+
+      it("is refused when only the end is sent and it is earlier than the saved start", async () => {
+        await expect(updateCalendarEvent("u1", { id: "e1", endAt: at(1, 8) })).rejects.toMatchObject({
+          status: 400,
+          code: "calendar.event.endBeforeStart",
+        });
+        expect(calendarRepository.update).not.toHaveBeenCalled();
+      });
+
+      it("is refused when only the start is sent and it moves past the saved end", async () => {
+        await expect(updateCalendarEvent("u1", { id: "e1", startAt: at(1, 11) })).rejects.toMatchObject({
+          status: 400,
+          code: "calendar.event.endBeforeStart",
+        });
+        expect(calendarRepository.update).not.toHaveBeenCalled();
+      });
+
+      it("is refused when both are sent in the wrong order", async () => {
+        await expect(updateCalendarEvent("u1", { id: "e1", startAt: at(2, 9), endAt: at(2, 8) })).rejects.toMatchObject({ status: 400 });
+      });
+
+      it("allows an end equal to the start, as creating an event does", async () => {
+        await updateCalendarEvent("u1", { id: "e1", startAt: at(2, 9), endAt: at(2, 9) });
+        expect(calendarRepository.update).toHaveBeenCalled();
+      });
+
+      it("allows moving the whole event, and edits that do not touch the times", async () => {
+        await updateCalendarEvent("u1", { id: "e1", startAt: at(3, 9), endAt: at(3, 10) });
+        await updateCalendarEvent("u1", { id: "e1", title: "Đổi tên" });
+        expect(calendarRepository.update).toHaveBeenCalledTimes(2);
+      });
+
+      it("is also checked for a series edited as a whole", async () => {
+        vi.mocked(calendarRepository.findById).mockResolvedValue(event);
+        await expect(updateCalendarEvent("u1", { id: "e1", endAt: at(1, 8) }, "all")).rejects.toMatchObject({
+          code: "calendar.event.endBeforeStart",
+        });
+      });
+
+      it("does not wrongly refuse a single occurrence, which carries its own times", async () => {
+        vi.mocked(calendarRepository.findById).mockResolvedValue(event);
+        // Only the end is sent, for the 5th occurrence. It is not compared with the series' saved start (the 1st),
+        // because an occurrence edit carries its own times: the check would only apply to what is really stored.
+        await expect(updateCalendarEvent("u1", { id: instanceId(at(5)), endAt: at(5, 11) }, "one")).resolves.not.toThrow();
+        expect(calendarRepository.applySeriesWrites).toHaveBeenCalled();
+      });
+
+      it("still refuses an occurrence edit that sends both times in the wrong order", async () => {
+        vi.mocked(calendarRepository.findById).mockResolvedValue(event);
+        await expect(
+          updateCalendarEvent("u1", { id: instanceId(at(5)), startAt: at(5, 11), endAt: at(5, 9) }, "one"),
+        ).rejects.toMatchObject({ code: "calendar.event.endBeforeStart" });
+      });
     });
 
     it("mode future from the first occurrence updates the parent", async () => {

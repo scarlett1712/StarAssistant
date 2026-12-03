@@ -29,8 +29,43 @@ describe("buildDynamicSystemPrompt", () => {
     expect(prompt.startsWith(SYSTEM_PROMPT)).toBe(true);
     expect(prompt).toContain("Đã nạp 450 kcal (Gồm: Phở 450kcal, Cơm nullkcal) / Mục tiêu: 2200 kcal.");
     expect(prompt).toContain("Lượng nước uống hôm nay: 550 ml.");
-    expect(prompt).toContain("Nhiệm vụ cần làm (1 việc): Học bài.");
+    expect(prompt).toContain("Nhiệm vụ cần làm (1 việc, đây là những việc gấp nhất): Học bài.");
     expect(prompt).toContain("UTC: 2026-01-01T00:00:00.000Z");
+  });
+
+  const empty = { userName: null, profile: null, todayMeals: [], todayWater: [], accounts: [] };
+
+  it("reports the real number of pending tasks, not just how many were listed", () => {
+    const prompt = buildDynamicSystemPrompt({
+      ...empty,
+      pendingTasks: [{ title: "A" }, { title: "B" }],
+      pendingTaskCount: 20,
+    });
+
+    expect(prompt).toContain("Nhiệm vụ cần làm (20 việc");
+    expect(prompt).toContain("A, B (và 18 việc nữa");
+    // It must not claim the two it lists are all there is.
+    expect(prompt).not.toContain("(2 việc");
+  });
+
+  it("does not mention extra tasks when everything is listed", () => {
+    const prompt = buildDynamicSystemPrompt({ ...empty, pendingTasks: [{ title: "A" }], pendingTaskCount: 1 });
+
+    expect(prompt).not.toContain("việc nữa");
+  });
+
+  it("does not hard-code a year, which would be wrong from the next January", () => {
+    const prompt = buildDynamicSystemPrompt({ ...empty, pendingTasks: [] }, new Date("2031-06-15T00:00:00Z"));
+
+    expect(prompt).not.toContain("Hôm nay là năm 2026");
+    expect(prompt).toContain("2031-06-15");
+  });
+
+  it("tells the model it can only add data, so it does not claim to edit or delete", () => {
+    const prompt = buildDynamicSystemPrompt({ ...empty, pendingTasks: [] });
+
+    expect(prompt).toContain("CHỈ có công cụ để THÊM");
+    expect(prompt).not.toContain("thêm/sửa dữ liệu");
   });
 
   it("uses placeholders for a user without data", () => {

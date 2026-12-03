@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { messageKey } from "@/shared/application/errors";
-import { clearableDate, nullableText as text, optionalFlag, recurrenceField } from "@/shared/application/schemaFields";
+import { boundedRecurrenceEnd, clearableDate, nullableText as text, optionalFlag, recurrenceField } from "@/shared/application/schemaFields";
 import type { TaskPatch } from "../domain/taskSeries";
 
 const MISSING_TASK_ID = messageKey("tasks.missingId");
@@ -15,7 +15,7 @@ const taskFields = {
   notification: optionalFlag,
   noteColor: text(messageKey("tasks.invalidNoteColor")),
   recurrence: recurrenceField(messageKey("tasks.invalidRecurrence")),
-  recurrenceEnd: clearableDate,
+  recurrenceEnd: boundedRecurrenceEnd,
 };
 
 export const createTaskSchema = z.object(

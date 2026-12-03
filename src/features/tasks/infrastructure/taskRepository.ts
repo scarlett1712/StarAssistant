@@ -5,9 +5,28 @@ import type { SeriesWrite } from "@/shared/domain/recurringSeries";
 import { applySeriesWrites } from "@/shared/infrastructure/seriesWrites";
 
 export const taskRepository = {
-  findAll(userId: string) {
+  /**
+   * Tasks that can appear in [start, end]: a single task with its deadline inside the window, one with no deadline
+   * (it has no date to leave out), and every repeating series that has begun by the window's end and has not finished
+   * before its start. Series are expanded into occurrences afterwards.
+   */
+  findInWindow(userId: string, start: Date, end: Date) {
     return db.taskItem.findMany({
-      where: { userId },
+      where: {
+        userId,
+        OR: [
+          { AND: [{ OR: [{ recurrence: null }, { recurrence: "NONE" }] }, { OR: [{ dueAt: null }, { dueAt: { gte: start, lte: end } }] }] },
+          {
+            AND: [
+              { recurrence: { not: null } },
+              { recurrence: { not: "NONE" } },
+              { OR: [{ recurrenceEnd: null }, { recurrenceEnd: { gte: start } }] },
+              // The first occurrence is the deadline, or the creation date when there is none.
+              { OR: [{ dueAt: { lte: end } }, { AND: [{ dueAt: null }, { createdAt: { lte: end } }] }] },
+            ],
+          },
+        ],
+      },
       orderBy: { createdAt: "desc" },
     });
   },

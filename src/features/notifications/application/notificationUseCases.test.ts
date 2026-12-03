@@ -9,6 +9,8 @@ vi.mock("../infrastructure/notificationRepository", () => ({
     findSubscription: vi.fn(async () => null),
     findReminderCandidates: vi.fn(),
     claimReminderKeys: vi.fn(async (keys: string[]) => new Set(keys)),
+    releaseReminderKeys: vi.fn(async () => undefined),
+    findNotificationPreferences: vi.fn(async () => []),
     pruneSentReminders: vi.fn(),
   },
 }));
@@ -247,5 +249,120 @@ describe("unregisterPushSubscription all devices", () => {
     await unregisterPushSubscription("u1", unregisterSubscriptionSchema.parse({ all: "true" }));
 
     expect(notificationRepository.deleteAllSubscriptions).not.toHaveBeenCalled();
+  });
+});
+
+describe("reminder delivery", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(notificationRepository.findReminderCandidates).mockResolvedValue({
+      tasks: [{ id: "t1", userId: "u1", title: "A", dueAt: NOW }],
+      events: [],
+      waterSlots: [],
+      waterLogs: [],
+    });
+  });
+
+  it("gives a reminder another chance when delivery failed, instead of losing it", async () => {
+    vi.mocked(sendPushToUser).mockResolvedValueOnce({ sent: 0, failed: 1, total: 1 });
+
+    await syncUserReminders("u1", NOW);
+
+    expect(notificationRepository.releaseReminderKeys).toHaveBeenCalledWith([`task_t1_${NOW.getTime()}`]);
+  });
+
+  it("gives it another chance when sending throws", async () => {
+    vi.mocked(sendPushToUser).mockRejectedValueOnce(new Error("push service down"));
+
+    await syncUserReminders("u1", NOW);
+
+    expect(notificationRepository.releaseReminderKeys).toHaveBeenCalledWith([`task_t1_${NOW.getTime()}`]);
+  });
+
+  it("keeps a delivered reminder marked as sent", async () => {
+    vi.mocked(sendPushToUser).mockResolvedValueOnce({ sent: 1, failed: 0, total: 1 });
+
+    await syncUserReminders("u1", NOW);
+
+    expect(notificationRepository.releaseReminderKeys).toHaveBeenCalledWith([]);
+  });
+
+  it("does not retry for ever when the user simply has no device registered", async () => {
+    vi.mocked(sendPushToUser).mockResolvedValueOnce({ sent: 0, failed: 0, total: 0 });
+
+    await syncUserReminders("u1", NOW);
+
+    expect(notificationRepository.releaseReminderKeys).toHaveBeenCalledWith([]);
+  });
+
+  it("only releases the reminders that failed, not the ones that were delivered", async () => {
+    vi.mocked(notificationRepository.findReminderCandidates).mockResolvedValue({
+      tasks: [
+        { id: "ok", userId: "u1", title: "A", dueAt: NOW },
+        { id: "bad", userId: "u2", title: "B", dueAt: NOW },
+      ],
+      events: [],
+      waterSlots: [],
+      waterLogs: [],
+    });
+    vi.mocked(sendPushToUser)
+      .mockResolvedValueOnce({ sent: 1, failed: 0, total: 1 })
+      .mockResolvedValueOnce({ sent: 0, failed: 1, total: 1 });
+
+    await runReminderCron(NOW);
+
+    expect(notificationRepository.releaseReminderKeys).toHaveBeenCalledWith([`task_bad_${NOW.getTime()}`]);
+  });
+
+  it("still finishes when releasing for retry fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(sendPushToUser).mockResolvedValueOnce({ sent: 0, failed: 1, total: 1 });
+    vi.mocked(notificationRepository.releaseReminderKeys).mockRejectedValueOnce(new Error("db down"));
+
+    await expect(syncUserReminders("u1", NOW)).resolves.toMatchObject({ success: true });
+  });
+});
+
+describe("reminders honour the user's settings", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(notificationRepository.findReminderCandidates).mockResolvedValue({
+      tasks: [
+        { id: "on", userId: "u-on", title: "A", dueAt: NOW },
+        { id: "off", userId: "u-off", title: "B", dueAt: NOW },
+      ],
+      events: [],
+      waterSlots: [],
+      waterLogs: [],
+    });
+  });
+
+  it("does not send to a user who turned notifications off", async () => {
+    vi.mocked(notificationRepository.findNotificationPreferences).mockResolvedValue([
+      { userId: "u-off", notificationsEnabled: false, quietHoursEnabled: false, quietStart: "23:00", quietEnd: "07:00" },
+    ]);
+
+    const result = await runReminderCron(NOW);
+
+    expect(sendPushToUser).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendPushToUser).mock.calls[0][0]).toBe("u-on");
+    expect(result.processed.tasks).toBe(1);
+  });
+
+  it("claims only the reminders it will send, so a muted user's reminder is not marked as sent", async () => {
+    vi.mocked(notificationRepository.findNotificationPreferences).mockResolvedValue([
+      { userId: "u-off", notificationsEnabled: false, quietHoursEnabled: false, quietStart: "23:00", quietEnd: "07:00" },
+    ]);
+
+    await runReminderCron(NOW);
+
+    const claimed = vi.mocked(notificationRepository.claimReminderKeys).mock.calls[0][0];
+    expect(claimed).toEqual([`task_on_${NOW.getTime()}`]);
+  });
+
+  it("asks for the preferences of only the users that have a reminder due", async () => {
+    await runReminderCron(NOW);
+
+    expect(notificationRepository.findNotificationPreferences).toHaveBeenCalledWith(["u-on", "u-off"]);
   });
 });

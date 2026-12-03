@@ -115,6 +115,73 @@ describe("monthly recurrence on the Vietnam calendar", () => {
   });
 });
 
+describe("monthly recurrence does not drift after a short month", () => {
+  // 09:00 in Vietnam is 02:00 UTC. The 31st exists in January, March, May, July, August, October and December.
+  const event = (startAt: string, recurrenceEnd: string) => ({
+    id: "m",
+    startAt: new Date(startAt),
+    endAt: new Date(new Date(startAt).getTime() + 3_600_000),
+    recurrence: "MONTHLY",
+    recurrenceEnd: new Date(recurrenceEnd),
+  });
+  const starts = async (e: ReturnType<typeof event>, from: string, to: string) => {
+    const { generateRecurringInstances } = await import("./recurrence");
+    return generateRecurringInstances(e, new Date(from), new Date(to)).map((i) => new Date(i.startAt).toISOString());
+  };
+
+  it("returns to the 31st after February instead of staying on the 28th for ever", async () => {
+    const result = await starts(event("2026-01-31T02:00:00Z", "2026-12-31T12:00:00Z"), "2026-01-01T00:00:00Z", "2026-12-31T23:00:00Z");
+
+    expect(result).toEqual([
+      "2026-01-31T02:00:00.000Z",
+      "2026-02-28T02:00:00.000Z", // February has no 31st: the last day.
+      "2026-03-31T02:00:00.000Z", // back on the 31st.
+      "2026-04-30T02:00:00.000Z", // April has no 31st: the last day.
+      "2026-05-31T02:00:00.000Z",
+      "2026-06-30T02:00:00.000Z",
+      "2026-07-31T02:00:00.000Z",
+      "2026-08-31T02:00:00.000Z",
+      "2026-09-30T02:00:00.000Z",
+      "2026-10-31T02:00:00.000Z",
+      "2026-11-30T02:00:00.000Z",
+      "2026-12-31T02:00:00.000Z",
+    ]);
+  });
+
+  it("handles the 29th and 30th the same way, including a leap year", async () => {
+    const jan29 = await starts(event("2028-01-29T02:00:00Z", "2028-04-29T12:00:00Z"), "2028-01-01T00:00:00Z", "2028-04-30T00:00:00Z");
+    expect(jan29).toEqual([
+      "2028-01-29T02:00:00.000Z",
+      "2028-02-29T02:00:00.000Z", // 2028 is a leap year, so the 29th exists.
+      "2028-03-29T02:00:00.000Z",
+      "2028-04-29T02:00:00.000Z",
+    ]);
+
+    const jan30 = await starts(event("2026-01-30T02:00:00Z", "2026-04-30T12:00:00Z"), "2026-01-01T00:00:00Z", "2026-04-30T23:00:00Z");
+    expect(jan30).toEqual([
+      "2026-01-30T02:00:00.000Z",
+      "2026-02-28T02:00:00.000Z",
+      "2026-03-30T02:00:00.000Z",
+      "2026-04-30T02:00:00.000Z",
+    ]);
+  });
+
+  it("gives the same dates whichever window the calendar asks for", async () => {
+    const e = event("2026-01-31T02:00:00Z", "2026-12-31T12:00:00Z");
+    const fullYear = await starts(e, "2026-01-01T00:00:00Z", "2026-12-31T23:00:00Z");
+    // A view that opens in April must still show the 31st in May, not a date drifted by an earlier February.
+    const fromApril = await starts(e, "2026-04-01T00:00:00Z", "2026-06-30T23:00:00Z");
+
+    expect(fromApril).toEqual(fullYear.filter((d) => d >= "2026-04-01T" && d <= "2026-06-30T23"));
+    expect(fromApril).toContain("2026-05-31T02:00:00.000Z");
+  });
+
+  it("does not change a series that starts on a day every month has", async () => {
+    const result = await starts(event("2026-01-15T02:00:00Z", "2026-04-15T12:00:00Z"), "2026-01-01T00:00:00Z", "2026-04-30T00:00:00Z");
+    expect(result).toEqual(["2026-01-15T02:00:00.000Z", "2026-02-15T02:00:00.000Z", "2026-03-15T02:00:00.000Z", "2026-04-15T02:00:00.000Z"]);
+  });
+});
+
 describe("expandSeries", () => {
   const window = { start: new Date(2026, 0, 1), end: new Date(2026, 0, 3, 23) };
 

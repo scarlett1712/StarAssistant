@@ -26,7 +26,10 @@ export function parseInstanceId(id: string): InstanceRef {
     return { seriesId: id, isInstance: false, instanceTimestamp: null };
   }
   const parts = id.split(INSTANCE_SEPARATOR);
-  return { seriesId: parts[0], isInstance: true, instanceTimestamp: parseInt(parts[1], 10) };
+  // Only a plain run of digits is a timestamp. parseInt("123abc") is 123 and parseInt("1e9") is 1, so an id that merely
+  // starts with digits used to be accepted as a different occurrence than the one it names.
+  const raw = parts[1] ?? "";
+  return { seriesId: parts[0], isInstance: true, instanceTimestamp: /^\d{1,16}$/.test(raw) ? Number(raw) : Number.NaN };
 }
 
 /**
@@ -35,7 +38,10 @@ export function parseInstanceId(id: string): InstanceRef {
  */
 export function resolveInstanceStart(ref: InstanceRef, seriesStart: Date): Date | null {
   if (ref.instanceTimestamp === null) return new Date(seriesStart);
-  return Number.isNaN(ref.instanceTimestamp) ? null : new Date(ref.instanceTimestamp);
+  // A number is not always a date: JavaScript dates stop at +/-8.64e15 ms, and beyond that new Date() is "Invalid Date",
+  // which then fails inside the database as a 500. Reject it here as a bad id instead.
+  const start = new Date(ref.instanceTimestamp);
+  return Number.isNaN(start.getTime()) ? null : start;
 }
 
 export function isRecurringRule(recurrence: RecurrenceType): boolean {

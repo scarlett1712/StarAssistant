@@ -1,4 +1,5 @@
-import { generateRecurringInstances, type RecurrenceType } from "@/shared/domain/recurrence";
+import { generateRecurringInstances, generateRecurringTaskInstances, type RecurrenceType } from "@/shared/domain/recurrence";
+import { isQuietAtMinute, type UserSettingsData } from "@/shared/domain/settings";
 import type { ApiTranslator } from "@/shared/i18n/apiTranslator";
 import { formatTime } from "@/shared/i18n/format";
 import { ROUTES } from "@/shared/config/routes";
@@ -79,6 +80,11 @@ export interface ReminderTask {
   userId: string;
   title: string;
   dueAt: Date | null;
+  /** Repeat rule. A repeating task reminds at every occurrence, not only the first. */
+  recurrence?: RecurrenceType;
+  recurrenceEnd?: Date | null;
+  /** First occurrence of a repeating task that has no deadline. */
+  createdAt?: Date;
 }
 
 export type ReminderEvent = {
@@ -150,7 +156,7 @@ export function selectDueReminders(now: Date, candidates: ReminderCandidates, t:
   const windows = reminderWindows(now);
   const dayOfSlotTime = new Map(waterSlotClocks(now).map((clock) => [clock.time, clock.day]));
   return [
-    ...candidates.tasks.flatMap((task) => taskReminder(task, t)),
+    ...candidates.tasks.flatMap((task) => taskReminders(task, windows.task, t)),
     ...candidates.events.flatMap((event) => eventReminders(event, windows.event, t)),
     ...candidates.waterSlots.flatMap((slot) => {
       const day = dayOfSlotTime.get(slot.slotTime);
@@ -160,18 +166,61 @@ export function selectDueReminders(now: Date, candidates: ReminderCandidates, t:
   ];
 }
 
-function taskReminder(task: ReminderTask, t: ApiTranslator): DueReminder[] {
-  if (!task.dueAt) return [];
+function taskReminders(task: ReminderTask, window: ReminderWindow, t: ApiTranslator): DueReminder[] {
   const body = t("reminder.task.body", { title: task.title });
-  return [
-    {
-      kind: "task",
-      userId: task.userId,
-      key: `task_${task.id}_${task.dueAt.getTime()}`,
-      push: { title: t("reminder.task.pushTitle"), body, url: ROUTES.calendar },
-      notice: { title: t("reminder.task.noticeTitle"), message: body },
-    },
-  ];
+  const reminderAt = (at: Date): DueReminder => ({
+    kind: "task",
+    userId: task.userId,
+    // One key per occurrence, so each repeat is delivered once and a repeat never blocks the next one.
+    key: `task_${task.id}_${at.getTime()}`,
+    push: { title: t("reminder.task.pushTitle"), body, url: ROUTES.calendar },
+    notice: { title: t("reminder.task.noticeTitle"), message: body },
+  });
+
+  if (isRepeating(task.recurrence)) {
+    // The database returns every repeating task, because its first deadline may be long past. Find the occurrences
+    // that fall inside the window here, like events do.
+    return generateRecurringTaskInstances({ ...task, recurrence: task.recurrence }, window.start, window.end)
+      .map((instance) => new Date(instance.dueAt as Date))
+      .filter((at) => at.getTime() >= window.start.getTime() && at.getTime() <= window.end.getTime())
+      .map(reminderAt);
+  }
+
+  // A single task was already selected by deadline in the database.
+  return task.dueAt ? [reminderAt(task.dueAt)] : [];
+}
+
+function isRepeating(recurrence: RecurrenceType): boolean {
+  return Boolean(recurrence) && recurrence !== "NONE";
+}
+
+/** What decides whether a user may be notified right now. */
+export type NotificationPreferences = Pick<UserSettingsData, "notificationsEnabled" | "quietHoursEnabled" | "quietStart" | "quietEnd">;
+
+/** The settings of a user who never opened Settings: notifications on, no quiet hours. */
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  notificationsEnabled: true,
+  quietHoursEnabled: false,
+  quietStart: "23:00",
+  quietEnd: "07:00",
+};
+
+/**
+ * Drop reminders for users who turned notifications off or are in their quiet hours.
+ * Quiet hours are the user's own clock, which in this app is Vietnam time, not the server's UTC.
+ */
+export function respectNotificationPreferences(
+  reminders: DueReminder[],
+  preferencesByUser: Map<string, NotificationPreferences>,
+  now: Date,
+): DueReminder[] {
+  const [hour, minute] = vietnamClock(now).time.split(":").map(Number);
+  const minuteOfDay = hour * 60 + minute;
+  return reminders.filter((reminder) => {
+    const preferences = preferencesByUser.get(reminder.userId) ?? DEFAULT_NOTIFICATION_PREFERENCES;
+    if (!preferences.notificationsEnabled) return false;
+    return !isQuietAtMinute(preferences, minuteOfDay);
+  });
 }
 
 function eventReminders(event: ReminderEvent, window: ReminderWindow, t: ApiTranslator): DueReminder[] {

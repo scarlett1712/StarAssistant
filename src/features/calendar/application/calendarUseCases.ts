@@ -26,8 +26,11 @@ export async function listCalendarEvents(userId: string, window: CalendarWindow 
   const defaults = defaultSeriesWindow();
   const windowStart = window.start ?? defaults.start;
   const windowEnd = window.end ?? defaults.end;
-  const events = await calendarRepository.findAll(userId);
-  return events.flatMap((event) => generateRecurringInstances(event, windowStart, windowEnd));
+  const events = await calendarRepository.findInWindow(userId, windowStart, windowEnd);
+  // A single event is returned as it is, so the window filter applies to it here as well as in the query.
+  return events
+    .flatMap((event) => generateRecurringInstances(event, windowStart, windowEnd))
+    .filter((event) => event.recurrence && event.recurrence !== "NONE" ? true : event.startAt <= windowEnd && event.endAt >= windowStart);
 }
 
 export function createCalendarEvent(userId: string, input: CreateCalendarEventInput) {
@@ -59,6 +62,8 @@ export async function updateCalendarEvent(userId: string, input: UpdateCalendarE
   const event = await calendarRepository.findById(userId, ref.seriesId);
   if (!event) throw notFound("calendar.event.notFound");
 
+  assertEndNotBeforeStart(event, patch, ref.isInstance, mode);
+
   const action = planSeriesUpdate(eventSeries, event, ref, patch, mode);
   if (action.kind === "wholeRecord") return calendarRepository.update(userId, ref.seriesId, sentFields(patch));
   return calendarRepository.applySeriesWrites(userId, ref.seriesId, requireWrites(action));
@@ -80,6 +85,29 @@ export async function deleteCalendarEvent(userId: string, id: string, requestedM
     return;
   }
   await calendarRepository.applySeriesWrites(userId, ref.seriesId, requireWrites(action));
+}
+
+/**
+ * An edit may send only one of startAt and endAt, so the pair is checked after combining the patch with what is saved.
+ * Creating an event already refuses an end before the start, but editing did not: moving only the start past the saved
+ * end, or only the end before the saved start, was stored and gave the event a negative length.
+ *
+ * Editing a single occurrence in "one" or "future" mode replaces both times with the occurrence's own, so only an end
+ * that was sent is compared, and it is compared with the start that will actually be used.
+ */
+function assertEndNotBeforeStart(
+  saved: { startAt: Date; endAt: Date },
+  patch: { startAt?: Date; endAt?: Date },
+  isInstance: boolean,
+  mode: string,
+) {
+  if (patch.startAt === undefined && patch.endAt === undefined) return;
+  // An occurrence edit in "one" or "future" mode sends the occurrence's own start and end together, and the saved
+  // series times are not the ones that will be used.
+  const startAt = patch.startAt ?? saved.startAt;
+  const endAt = patch.endAt ?? saved.endAt;
+  if (isInstance && mode !== "all" && (patch.startAt === undefined || patch.endAt === undefined)) return;
+  if (endAt < startAt) throw badRequest("calendar.event.endBeforeStart");
 }
 
 function requireWrites(action: SeriesAction<CalendarEventFields>): SeriesWrite<CalendarEventFields>[] {

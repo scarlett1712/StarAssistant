@@ -61,20 +61,30 @@ export const WEATHER_CITY_COORDS: Record<Exclude<WeatherCity, "auto">, { lat: nu
   danang: { lat: 16.0544, lon: 108.2022 },
 };
 
-/** Check whether a given time falls within the user's configured quiet hours (handles overnight spans like 23:00-07:00). */
-export function isWithinQuietHours(
-  settings: Pick<UserSettingsData, "quietHoursEnabled" | "quietStart" | "quietEnd">,
-  now: Date = new Date(),
-): boolean {
+type QuietHoursSettings = Pick<UserSettingsData, "quietHoursEnabled" | "quietStart" | "quietEnd">;
+
+const toMinutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+};
+
+/**
+ * Whether a time of day, given as minutes since midnight, falls inside the quiet hours.
+ * Handles spans that cross midnight, such as 23:00-07:00.
+ */
+export function isQuietAtMinute(settings: QuietHoursSettings, minuteOfDay: number): boolean {
   if (!settings.quietHoursEnabled) return false;
-  const toMinutes = (hhmm: string) => {
-    const [h, m] = hhmm.split(":").map(Number);
-    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
-  };
-  const current = now.getHours() * 60 + now.getMinutes();
   const start = toMinutes(settings.quietStart);
   const end = toMinutes(settings.quietEnd);
   if (start === end) return false;
-  if (start < end) return current >= start && current < end;
-  return current >= start || current < end;
+  if (start < end) return minuteOfDay >= start && minuteOfDay < end;
+  return minuteOfDay >= start || minuteOfDay < end;
+}
+
+/**
+ * Whether now is inside the user's quiet hours on the clock of the machine running this code. Right for the browser,
+ * where that clock is the user's own. The server runs in UTC, so it must use isQuietAtMinute with Vietnam's clock.
+ */
+export function isWithinQuietHours(settings: QuietHoursSettings, now: Date = new Date()): boolean {
+  return isQuietAtMinute(settings, now.getHours() * 60 + now.getMinutes());
 }

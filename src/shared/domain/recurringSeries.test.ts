@@ -299,3 +299,26 @@ describe("planSeriesDelete", () => {
     });
   });
 });
+
+describe("instance ids that are not real timestamps", () => {
+  it("treats an id that only starts with digits as malformed instead of a different occurrence", () => {
+    expect(parseInstanceId("abc_rec_123abc").instanceTimestamp).toBeNaN();
+    expect(parseInstanceId("abc_rec_1e9").instanceTimestamp).toBeNaN();
+    expect(parseInstanceId("abc_rec_-5").instanceTimestamp).toBeNaN();
+    expect(parseInstanceId("abc_rec_12.5").instanceTimestamp).toBeNaN();
+  });
+
+  it("still reads a normal millisecond timestamp", () => {
+    expect(parseInstanceId("abc_rec_1767225600000").instanceTimestamp).toBe(1767225600000);
+  });
+
+  it("rejects a timestamp beyond what a JavaScript date can hold, which used to become an Invalid Date and a 500", () => {
+    const tooBig = parseInstanceId("abc_rec_99999999999999999");
+    expect(resolveInstanceStart(tooBig, START)).toBeNull();
+    expect(resolveInstanceStart(parseInstanceId("abc_rec_9007199254740991"), START)).toBeNull();
+  });
+
+  it("accepts the latest representable date", () => {
+    expect(resolveInstanceStart(parseInstanceId("abc_rec_8640000000000000"), START)).toEqual(new Date(8.64e15));
+  });
+});

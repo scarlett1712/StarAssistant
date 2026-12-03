@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../infrastructure/taskRepository", () => ({
   taskRepository: {
-    findAll: vi.fn(),
+    findInWindow: vi.fn(),
     findById: vi.fn(),
     create: vi.fn(),
     updateAndFind: vi.fn(),
@@ -51,9 +51,26 @@ describe("task use cases", () => {
   afterEach(() => vi.useRealTimers());
 
   it("listTasks expands recurring tasks within the window", async () => {
-    vi.mocked(taskRepository.findAll).mockResolvedValue([task]);
+    vi.mocked(taskRepository.findInWindow).mockResolvedValue([task]);
     const items = await listTasks("u1", { start: day(1), end: day(3) });
     expect(items.map((i) => i.id)).toEqual([instanceId(day(1)), instanceId(day(2)), instanceId(day(3))]);
+  });
+
+  it("asks the database only for tasks that can appear in the window", async () => {
+    vi.mocked(taskRepository.findInWindow).mockResolvedValue([]);
+
+    await listTasks("u1", { start: day(1), end: day(3) });
+
+    expect(taskRepository.findInWindow).toHaveBeenCalledWith("u1", day(1), day(3));
+  });
+
+  it("uses the default window when none is given", async () => {
+    vi.mocked(taskRepository.findInWindow).mockResolvedValue([]);
+
+    await listTasks("u1");
+
+    const [, start, end] = vi.mocked(taskRepository.findInWindow).mock.calls[0];
+    expect(end.getTime()).toBeGreaterThan(start.getTime());
   });
 
   it("createTask applies the old defaults", async () => {
