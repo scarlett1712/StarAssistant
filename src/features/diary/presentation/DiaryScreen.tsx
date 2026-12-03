@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addMonths, eachDayOfInterval, endOfMonth, format, isSameDay, parseISO, startOfMonth, subMonths } from "date-fns";
 import { BookOpen, Camera, ChevronLeft, ChevronRight, Save } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { API_ROUTES, withQuery } from "@/shared/config/routes";
+import { API_ROUTES, diaryPhotoImageUrl, withQuery } from "@/shared/config/routes";
 import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { fetchWithCache, notifyDataChanged } from "@/shared/client/cacheSync";
 import { useDataSync } from "@/shared/client/hooks";
@@ -41,6 +41,14 @@ export default function DiaryScreen() {
   const selectedMonthKey = toLocalMonthKey(selectedDate);
   const isFutureDay = selectedDateKey > toLocalDateKey(new Date());
 
+  // True once the user has typed or picked a mood that is not saved yet. A background refresh (for example when the
+  // browser tab regains focus) must not replace what they are writing. Declared before the load effects: cached data
+  // is delivered synchronously, so the flag has to be reset for a new day before that day's data arrives.
+  const journalDirty = useRef(false);
+  useEffect(() => {
+    journalDirty.current = false;
+  }, [selectedDateKey]);
+
   const loadMonth = useCallback(() => {
     fetchWithCache<DiaryMonthResponse>(
       withQuery(API_ROUTES.diary.root, { month: selectedMonthKey }),
@@ -55,7 +63,10 @@ export default function DiaryScreen() {
       undefined,
       {
         onData: (data) => {
+          // A slow response for a day the user has already left must not overwrite the day they are viewing.
+          if (data.dateKey !== selectedDateKey) return;
           setDayData(data);
+          if (journalDirty.current) return;
           setJournalContent(data.entry?.content ?? "");
           setJournalMood(data.entry?.mood ?? null);
         },
@@ -111,6 +122,8 @@ export default function DiaryScreen() {
         method: "PUT",
         body: { dateKey: selectedDateKey, content: journalContent, mood: journalMood },
       });
+      // Saved: the server copy now matches the editor, so refreshes may update it again.
+      journalDirty.current = false;
       notifyDataChanged("diary");
       loadMonth();
       loadDay();
@@ -215,7 +228,7 @@ export default function DiaryScreen() {
             {monthDays.map((day) => {
               const key = toLocalDateKey(day);
               const photos = photosByDate.get(key) ?? [];
-              const thumb = photos[0]?.imageData;
+              const thumb = photos[0] ? diaryPhotoImageUrl(photos[0].id) : undefined;
               const isSelected = isSameDay(day, selectedDate);
               const hasJournal = journalSet.has(key);
 
@@ -310,7 +323,10 @@ export default function DiaryScreen() {
                   <button
                     key={m}
                     type="button"
-                    onClick={() => setJournalMood((prev) => (prev === m ? null : m))}
+                    onClick={() => {
+                      journalDirty.current = true;
+                      setJournalMood((prev) => (prev === m ? null : m));
+                    }}
                     className={`rounded-full p-1 text-base transition ${
                       journalMood === m ? "bg-primary-soft ring-2 ring-primary scale-110" : "opacity-60 hover:opacity-100"
                     }`}
@@ -324,7 +340,10 @@ export default function DiaryScreen() {
             <textarea
               rows={5}
               value={journalContent}
-              onChange={(e) => setJournalContent(e.target.value)}
+              onChange={(e) => {
+                journalDirty.current = true;
+                setJournalContent(e.target.value);
+              }}
               placeholder={t("journalPlaceholder")}
               className="w-full rounded-2xl border border-gray-200 bg-gray-50/70 p-4 text-sm text-gray-800 placeholder:text-gray-400 outline-none focus:border-primary focus:bg-white transition"
             />

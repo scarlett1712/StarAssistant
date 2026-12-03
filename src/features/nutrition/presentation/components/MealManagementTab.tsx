@@ -10,6 +10,8 @@ import {
   startOfWeek, 
   endOfWeek, 
   eachDayOfInterval,
+  startOfDay,
+  endOfDay,
   startOfMonth,
   endOfMonth,
   addMonths,
@@ -124,9 +126,20 @@ export function MealManagementTab() {
     setShowAddModal(true);
   };
 
-  async function loadMeals() {
+  /**
+   * Load meals for the visible window: the month grid (which also shows the leading and trailing days of the
+   * neighbouring months), widened to include the last 7 days used by the chart. The unscoped list returns only the
+   * most recent meals, so earlier months and busy weeks would otherwise be incomplete.
+   */
+  async function loadMeals(forDate: Date = selectedDate) {
+    const from = startOfDay(
+      new Date(Math.min(startOfWeek(startOfMonth(forDate), { weekStartsOn: 1 }).getTime(), subDays(new Date(), 6).getTime())),
+    );
+    const to = endOfDay(
+      new Date(Math.max(endOfWeek(endOfMonth(forDate), { weekStartsOn: 1 }).getTime(), new Date().getTime())),
+    );
     try {
-      fetchWithCache<Meal[]>(API_ROUTES.meals.root, undefined, {
+      fetchWithCache<Meal[]>(withQuery(API_ROUTES.meals.root, { from: from.toISOString(), to: to.toISOString() }), undefined, {
         onInstant: (cached) => {
           if (cached) {
             setMeals(cached);
@@ -159,9 +172,15 @@ export function MealManagementTab() {
   }
 
   useEffect(() => {
-    loadMeals();
     loadProfile();
   }, []);
+
+  // Reload when the user moves to another month, not only on the first render.
+  const visibleMonth = format(selectedDate, "yyyy-MM");
+  useEffect(() => {
+    loadMeals(selectedDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadMeals reads selectedDate, which visibleMonth tracks.
+  }, [visibleMonth]);
 
   useDataSync(() => loadMeals(), { domains: ["meals"] });
 

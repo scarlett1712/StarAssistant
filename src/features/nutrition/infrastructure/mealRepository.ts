@@ -20,6 +20,15 @@ export const mealRepository = {
     });
   },
 
+  /** Every meal eaten in [from, to], newest first, with the photo count the meal list shows. */
+  findBetween(userId: string, from: Date, to: Date) {
+    return db.mealEntry.findMany({
+      where: { userId, eatenAt: { gte: from, lte: to } },
+      include: { _count: { select: { diaryPhotos: true } } },
+      orderBy: { eatenAt: "desc" },
+    });
+  },
+
   findSince(userId: string, since: Date) {
     return db.mealEntry.findMany({
       where: { userId, eatenAt: { gte: since } },

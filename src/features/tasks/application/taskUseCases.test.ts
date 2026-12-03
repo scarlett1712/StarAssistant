@@ -62,6 +62,7 @@ describe("task use cases", () => {
       title: "A",
       description: null,
       dueAt: null,
+      completed: false,
       tagId: null,
       color: null,
       notification: false,
@@ -69,6 +70,11 @@ describe("task use cases", () => {
       recurrence: null,
       recurrenceEnd: null,
     });
+  });
+
+  it("createTask keeps a completed flag, so a pasted finished task stays finished", async () => {
+    await createTask("u1", createTaskSchema.parse({ title: "A", completed: true }));
+    expect(taskRepository.create).toHaveBeenCalledWith("u1", expect.objectContaining({ completed: true }));
   });
 
   describe("updateTask", () => {

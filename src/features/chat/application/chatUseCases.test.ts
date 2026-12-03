@@ -76,6 +76,108 @@ describe("sendChatMessage", () => {
 
     expect(result.reply.content).toContain("đang bận");
   });
+
+  const toolCall = (id: string, name: string, args: object) => ({
+    choices: [{ message: { role: "assistant" as const, tool_calls: [{ id, function: { name, arguments: JSON.stringify(args) } }] } }],
+  });
+
+  it("tells the user the data was saved when the reply fails after a write, so they do not resend", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm: ChatCompletionPort = {
+      complete: vi
+        .fn()
+        .mockResolvedValueOnce(toolCall("c1", "log_transaction", { amount: 50000, type: "EXPENSE" }))
+        .mockRejectedValueOnce(new Error("timeout")),
+    };
+    vi.mocked(executeChatTool).mockResolvedValue({ success: true } as never);
+
+    const result = await sendChatMessage("u1", { content: "chi 50k" }, llm);
+
+    expect(result.reply.content).toContain("đã lưu");
+    expect(result.reply.content).not.toContain("đang bận");
+  });
+
+  it("still says the AI is busy when only a read tool ran before the failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm: ChatCompletionPort = {
+      complete: vi.fn().mockResolvedValueOnce(toolCall("c1", "get_profile", {})).mockRejectedValueOnce(new Error("timeout")),
+    };
+    vi.mocked(executeChatTool).mockResolvedValue({ weightKg: 60 } as never);
+
+    const result = await sendChatMessage("u1", { content: "hồ sơ của tôi" }, llm);
+
+    expect(result.reply.content).toContain("đang bận");
+  });
+
+  it("does not report a saved write when the tool itself failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm: ChatCompletionPort = {
+      complete: vi
+        .fn()
+        .mockResolvedValueOnce(toolCall("c1", "log_transaction", { amount: -1, type: "EXPENSE" }))
+        .mockRejectedValueOnce(new Error("timeout")),
+    };
+    vi.mocked(executeChatTool).mockResolvedValue({ error: "Số tiền không hợp lệ" } as never);
+
+    const result = await sendChatMessage("u1", { content: "chi" }, llm);
+
+    expect(result.reply.content).toContain("đang bận");
+  });
+
+  it("runs an identical tool call only once per turn", async () => {
+    const twice = {
+      choices: [
+        {
+          message: {
+            role: "assistant" as const,
+            tool_calls: [
+              { id: "c1", function: { name: "log_water", arguments: '{"amountMl":200,"x":1}' } },
+              // Same call with the keys in a different order.
+              { id: "c2", function: { name: "log_water", arguments: '{"x":1,"amountMl":200}' } },
+            ],
+          },
+        },
+      ],
+    };
+    const llm: ChatCompletionPort = {
+      complete: vi.fn().mockResolvedValueOnce(twice).mockResolvedValueOnce({ choices: [{ message: { role: "assistant", content: "Xong" } }] }),
+    };
+    vi.mocked(executeChatTool).mockResolvedValue({ success: true } as never);
+
+    await sendChatMessage("u1", { content: "uống 200ml" }, llm);
+
+    expect(executeChatTool).toHaveBeenCalledTimes(1);
+    // The model still gets an answer for both tool calls.
+    const toolMessages = vi.mocked(llm.complete).mock.calls[1][0].filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(2);
+  });
+
+  it("caps the number of tools one reply can run", async () => {
+    const many = {
+      choices: [
+        {
+          message: {
+            role: "assistant" as const,
+            tool_calls: Array.from({ length: 12 }, (_, i) => ({
+              id: `c${i}`,
+              function: { name: "log_water", arguments: JSON.stringify({ amountMl: 100 + i }) },
+            })),
+          },
+        },
+      ],
+    };
+    const llm: ChatCompletionPort = {
+      complete: vi.fn().mockResolvedValueOnce(many).mockResolvedValueOnce({ choices: [{ message: { role: "assistant", content: "Xong" } }] }),
+    };
+    vi.mocked(executeChatTool).mockResolvedValue({ success: true } as never);
+
+    await sendChatMessage("u1", { content: "uống nhiều nước" }, llm);
+
+    expect(executeChatTool).toHaveBeenCalledTimes(5);
+    const toolMessages = vi.mocked(llm.complete).mock.calls[1][0].filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(12);
+    expect(toolMessages.at(-1)?.content).toContain("giới hạn");
+  });
 });
 
 describe("startOfVietnamDay", () => {

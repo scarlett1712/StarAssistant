@@ -20,7 +20,6 @@ export interface DiaryPhoto {
   id: string;
   takenAt: string;
   dateKey: string;
-  imageData: string;
   caption: string | null;
   mealId: string | null;
   transactionId: string | null;

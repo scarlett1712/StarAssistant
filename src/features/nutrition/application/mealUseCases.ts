@@ -3,7 +3,7 @@ import { parseCalorieEstimate, parsePortionSuggestions, type PortionOption } fro
 import { estimateCaloriesHeuristically } from "../domain/calorieHeuristic";
 import { mealRepository } from "../infrastructure/mealRepository";
 import { nutritionAiClient } from "../infrastructure/nutritionAiClient";
-import type { CreateMealInput, EstimateMealCaloriesInput, UpdateMealInput } from "./mealSchemas";
+import type { CreateMealInput, EstimateMealCaloriesInput, ListMealsQuery, UpdateMealInput } from "./mealSchemas";
 import {
   CALORIE_SYSTEM_PROMPT,
   PORTIONS_SYSTEM_PROMPT,
@@ -13,7 +13,12 @@ import {
 
 const RECENT_MEAL_LIMIT = 50;
 
-export function listRecentMeals(userId: string) {
+/**
+ * Meals for the nutrition and dashboard screens. With a window, every meal inside it (newest first) so that month and
+ * week views are complete. Without one, the most recent meals.
+ */
+export function listRecentMeals(userId: string, range?: ListMealsQuery) {
+  if (range?.from && range.to) return mealRepository.findBetween(userId, range.from, range.to);
   return mealRepository.findRecent(userId, RECENT_MEAL_LIMIT);
 }
 

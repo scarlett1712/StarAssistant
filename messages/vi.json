@@ -1114,6 +1114,7 @@
       "newSessionTitle": "Cuộc trò chuyện mới",
       "fallbackReply": "Sao đã làm xong rồi nha bạn iu! 🥰",
       "aiBusyReply": "Ui da, hình như hệ thống AI của Star đang bận một xíu rồi... Cậu thử lại sau một chút nha! 🥺💖",
+      "savedButReplyFailed": "Star đã lưu xong yêu cầu của cậu rồi, nhưng lúc trả lời thì bị trục trặc một xíu. Cậu kiểm tra lại giúp Star, đừng gửi lại kẻo bị ghi trùng nha! 💖",
       "contentOrSessionRequired": "Cần có nội dung tin nhắn hoặc sessionId.",
       "missingSessionIdOrTitle": "Thiếu sessionId hoặc tiêu đề.",
       "missingSessionId": "Thiếu sessionId.",

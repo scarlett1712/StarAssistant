@@ -57,3 +57,50 @@ describe("parsePortionSuggestions", () => {
     expect(parsePortionSuggestions("")).toBe(DEFAULT_PORTIONS);
   });
 });
+
+describe("parseCalorieEstimate hardening", () => {
+  it("rounds decimals and clamps absurd values to the Int column range", () => {
+    expect(parseCalorieEstimate('{"calories": 450.6, "explanation": "ok"}').calories).toBe(451);
+    expect(parseCalorieEstimate('{"calories": 1e12, "explanation": "ok"}').calories).toBe(10000);
+    expect(parseCalorieEstimate('{"calories": -50, "explanation": "ok"}').calories).toBe(0);
+    expect(parseCalorieEstimate('{"calories": "Infinity", "explanation": "ok"}').calories).toBe(0);
+  });
+
+  it("keeps a closing brace that appears inside the explanation", () => {
+    expect(parseCalorieEstimate('{"calories": 300, "explanation": "Star nói } nhé"} thừa').explanation).toBe("Star nói } nhé");
+  });
+
+  it("only accepts a string explanation, and keeps it short", () => {
+    expect(parseCalorieEstimate('{"calories": 300, "explanation": {"a": 1}}').explanation).toBe("");
+    expect(parseCalorieEstimate('{"calories": 300, "explanation": 5}').explanation).toBe("");
+    const long = "x".repeat(500);
+    expect(parseCalorieEstimate(`{"calories": 300, "explanation": "${long}"}`).explanation).toHaveLength(200);
+  });
+});
+
+describe("parsePortionSuggestions hardening", () => {
+  const ok = [
+    { label: "a", value: "small" },
+    { label: "b", value: "medium" },
+    { label: "c", value: "large" },
+  ];
+
+  it("rejects items that are not {label, value} with a known size", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(parsePortionSuggestions(JSON.stringify([...ok.slice(0, 2), { label: 5, value: "large" }]))).toBe(DEFAULT_PORTIONS);
+    expect(parsePortionSuggestions(JSON.stringify([...ok.slice(0, 2), { label: "c", value: "huge" }]))).toBe(DEFAULT_PORTIONS);
+    expect(parsePortionSuggestions(JSON.stringify([...ok.slice(0, 2), null]))).toBe(DEFAULT_PORTIONS);
+    expect(parsePortionSuggestions(JSON.stringify([...ok.slice(0, 2), { label: "x".repeat(200), value: "large" }]))).toBe(
+      DEFAULT_PORTIONS,
+    );
+  });
+
+  it("keeps a label containing a bracket", () => {
+    const portions = [
+      { label: "bát [nhỏ]", value: "small" },
+      { label: "b", value: "medium" },
+      { label: "c", value: "large" },
+    ];
+    expect(parsePortionSuggestions(JSON.stringify(portions))).toEqual(portions);
+  });
+});

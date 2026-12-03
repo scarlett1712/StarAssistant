@@ -1,8 +1,11 @@
 import { readJson, withUser } from "@/shared/presentation/http";
-import { createMealSchema, deleteMealSchema, updateMealSchema } from "../../application/mealSchemas";
+import { createMealSchema, deleteMealSchema, listMealsQuerySchema, updateMealSchema } from "../../application/mealSchemas";
 import { createMealEntry, deleteMealEntry, listRecentMeals, updateMealEntry } from "../../application/mealUseCases";
 
-export const GET = withUser((_req, userId) => listRecentMeals(userId));
+export const GET = withUser((req, userId) => {
+  const { searchParams } = new URL(req.url);
+  return listRecentMeals(userId, listMealsQuerySchema.parse({ from: searchParams.get("from"), to: searchParams.get("to") }));
+});
 
 export const POST = withUser(async (req, userId) => createMealEntry(userId, createMealSchema.parse(await readJson(req))));
 

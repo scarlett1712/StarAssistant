@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { addMonths, eachDayOfInterval, endOfMonth, format, isSameDay, startOfMonth, subMonths } from "date-fns";
 import { ArrowUpRight, Camera, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { API_ROUTES, ROUTES, withQuery } from "@/shared/config/routes";
+import { API_ROUTES, ROUTES, diaryPhotoImageUrl, withQuery } from "@/shared/config/routes";
 import { fetchWithCache } from "@/shared/client/cacheSync";
 import { useDataSync } from "@/shared/client/hooks";
 import { formatDate } from "@/shared/i18n/format";
@@ -132,7 +132,7 @@ export function DiaryCard() {
               {monthDays.map((day) => {
                 const key = toLocalDateKey(day);
                 const photos = photosByDate.get(key) ?? [];
-                const thumb = photos[0]?.imageData;
+                const thumb = photos[0] ? diaryPhotoImageUrl(photos[0].id) : undefined;
                 const isSelected = isSameDay(day, selectedDate);
                 return (
                   <button

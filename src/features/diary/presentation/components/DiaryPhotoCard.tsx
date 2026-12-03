@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Pencil, Trash2, UtensilsCrossed, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { format, parseISO } from "date-fns";
-import { ROUTES, withQuery } from "@/shared/config/routes";
+import { ROUTES, diaryPhotoImageUrl, withQuery } from "@/shared/config/routes";
 import { formatShortCurrencyTag } from "@/features/diary/domain/diaryDate";
 import type { DiaryPhoto } from "../types";
 
@@ -35,7 +35,9 @@ export function DiaryPhotoCard({ photo, compact = false, onEditCaption, onDelete
     <div className="group relative overflow-hidden rounded-3xl bg-gray-100 shadow-sm border border-gray-100 aspect-square">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={photo.imageData}
+        src={diaryPhotoImageUrl(photo.id)}
+        loading="lazy"
+        decoding="async"
         alt={photo.caption || mealLabel || "Diary photo"}
         className="h-full w-full object-cover"
       />

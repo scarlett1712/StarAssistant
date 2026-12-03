@@ -71,6 +71,9 @@ export const ASSETS = {
   mascotIcon: "/chatbot-star.png",
 } as const;
 
+/** URL of one diary photo's image. List endpoints omit the base64 data, so <img src> points here. */
+export const diaryPhotoImageUrl = (id: string) => `${API_ROUTES.diary.photos}/${encodeURIComponent(id)}/image`;
+
 export type QueryValue = string | number | boolean | null | undefined;
 
 /**

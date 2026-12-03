@@ -25,13 +25,22 @@ const photoInclude = {
   },
 } as const;
 
+/** The image is served by its own endpoint. Keeping it out of list responses keeps them small. */
+const withoutImage = { imageData: true } as const;
+
 export const diaryRepository = {
   findMonthPhotos(userId: string, monthPrefix: string) {
     return db.diaryPhoto.findMany({
       where: { userId, dateKey: { startsWith: `${monthPrefix}-` } },
       include: photoInclude,
+      omit: withoutImage,
       orderBy: { takenAt: "desc" },
     });
+  },
+
+  /** The stored image of one photo, only if it belongs to the user. */
+  findPhotoImage(userId: string, id: string) {
+    return db.diaryPhoto.findFirst({ where: { id, userId }, select: { imageData: true, updatedAt: true } });
   },
 
   async findMonthJournalKeys(userId: string, monthPrefix: string): Promise<string[]> {
@@ -56,6 +65,7 @@ export const diaryRepository = {
     return db.diaryPhoto.findMany({
       where: { userId, dateKey },
       include: photoInclude,
+      omit: withoutImage,
       orderBy: { takenAt: "desc" },
     });
   },
@@ -90,6 +100,7 @@ export const diaryRepository = {
     return db.diaryPhoto.create({
       data: { userId, ...data },
       include: photoInclude,
+      omit: withoutImage,
     });
   },
 
@@ -104,6 +115,7 @@ export const diaryRepository = {
       where: { id },
       data,
       include: photoInclude,
+      omit: withoutImage,
     });
   },
 

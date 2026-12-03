@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../infrastructure/mealRepository", () => ({
   mealRepository: {
     findRecent: vi.fn(),
+    findBetween: vi.fn(),
     findSince: vi.fn(),
     findById: vi.fn(),
     create: vi.fn(),
@@ -18,7 +19,7 @@ import { HttpError } from "@/shared/application/errors";
 import { DEFAULT_PORTIONS } from "../domain/aiResponse";
 import { mealRepository } from "../infrastructure/mealRepository";
 import { nutritionAiClient } from "../infrastructure/nutritionAiClient";
-import { createMealSchema, estimateMealCaloriesSchema, updateMealSchema } from "./mealSchemas";
+import { createMealSchema, estimateMealCaloriesSchema, listMealsQuerySchema, updateMealSchema } from "./mealSchemas";
 import { createMealEntry, estimateMealCalories, listRecentMeals, suggestPortions } from "./mealUseCases";
 
 const meal = { id: "m1", userId: "u1", mealName: "Phở bò", grams: 300, calories: 0 };
@@ -29,6 +30,16 @@ describe("meal use cases", () => {
   it("listRecentMeals reads the last 50 meals", async () => {
     await listRecentMeals("u1");
     expect(mealRepository.findRecent).toHaveBeenCalledWith("u1", 50);
+  });
+
+  it("listRecentMeals returns every meal in the window when a range is given", async () => {
+    const from = new Date("2026-11-01T00:00:00Z");
+    const to = new Date("2026-11-30T23:59:59Z");
+
+    await listRecentMeals("u1", { from, to });
+
+    expect(mealRepository.findBetween).toHaveBeenCalledWith("u1", from, to);
+    expect(mealRepository.findRecent).not.toHaveBeenCalled();
   });
 
   it("createMealEntry defaults eatenAt to now and note to null", async () => {
@@ -104,6 +115,24 @@ describe("meal schemas", () => {
     expect(() => createMealSchema.parse({ mealName: "Cơm", grams: 1, calories: "abc" })).toThrow("nutrition.invalidCalories");
   });
 
+  it("createMealSchema rejects decimal or oversized calories that the Int column cannot store", () => {
+    expect(() => createMealSchema.parse({ mealName: "Cơm", grams: 1, calories: 12.5 })).toThrow("nutrition.invalidCalories");
+    expect(() => createMealSchema.parse({ mealName: "Cơm", grams: 1, calories: 1e12 })).toThrow("nutrition.invalidCalories");
+    expect(() => createMealSchema.parse({ mealName: "Cơm", grams: 1, calories: -1 })).toThrow("nutrition.invalidCalories");
+  });
+
+  it("meal names must be non-empty text and are trimmed", () => {
+    expect(() => createMealSchema.parse({ mealName: "   ", grams: 1, calories: 1 })).toThrow("nutrition.invalidMealName");
+    expect(() => createMealSchema.parse({ mealName: null, grams: 1, calories: 1 })).toThrow("nutrition.invalidMealName");
+    expect(createMealSchema.parse({ mealName: "  Phở  ", grams: 1, calories: 1 }).mealName).toBe("Phở");
+  });
+
+  it("updateMealSchema no longer turns null into the string 'null' or accepts an empty name", () => {
+    expect(() => updateMealSchema.parse({ id: "m1", mealName: null })).toThrow("nutrition.invalidMealName");
+    expect(() => updateMealSchema.parse({ id: "m1", mealName: "" })).toThrow("nutrition.invalidMealName");
+    expect(updateMealSchema.parse({ id: "m1" })).toEqual({ id: "m1" });
+  });
+
   it("updateMealSchema keeps only provided fields and trims the name", () => {
     expect(updateMealSchema.parse({ id: "m1", mealName: "  Phở  ", grams: "200" })).toEqual({
       id: "m1",
@@ -123,5 +152,29 @@ describe("meal schemas", () => {
     expect(estimateMealCaloriesSchema.parse({ mealName: "Bún chả", portionLabel: "Phần vừa" })).toMatchObject({
       mealName: "Bún chả",
     });
+  });
+});
+
+describe("listMealsQuerySchema", () => {
+  it("allows no window, which keeps the recent-meals behaviour", () => {
+    expect(listMealsQuerySchema.parse({ from: null, to: null })).toEqual({ from: undefined, to: undefined });
+    expect(listMealsQuerySchema.parse({ from: "", to: "" })).toEqual({ from: undefined, to: undefined });
+  });
+
+  it("parses a valid window", () => {
+    const parsed = listMealsQuerySchema.parse({ from: "2026-11-01T00:00:00.000Z", to: "2026-11-30T23:59:59.000Z" });
+    expect(parsed.from).toEqual(new Date("2026-11-01T00:00:00.000Z"));
+    expect(parsed.to).toEqual(new Date("2026-11-30T23:59:59.000Z"));
+  });
+
+  it("requires both ends together", () => {
+    expect(() => listMealsQuerySchema.parse({ from: "2026-11-01T00:00:00Z", to: null })).toThrow("common.invalidDateRange");
+    expect(() => listMealsQuerySchema.parse({ from: null, to: "2026-11-30T00:00:00Z" })).toThrow("common.invalidDateRange");
+  });
+
+  it("rejects a reversed or oversized window and invalid dates", () => {
+    expect(() => listMealsQuerySchema.parse({ from: "2026-11-30T00:00:00Z", to: "2026-11-01T00:00:00Z" })).toThrow("common.invalidDateRange");
+    expect(() => listMealsQuerySchema.parse({ from: "2020-01-01T00:00:00Z", to: "2026-01-01T00:00:00Z" })).toThrow("common.invalidDateRange");
+    expect(() => listMealsQuerySchema.parse({ from: "nope", to: "2026-01-01T00:00:00Z" })).toThrow("common.invalidDate");
   });
 });

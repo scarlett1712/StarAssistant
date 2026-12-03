@@ -1,7 +1,7 @@
 import { badRequest, notFound } from "@/shared/application/errors";
 import { createMealEntry, deleteMealEntry } from "@/features/nutrition/application/mealUseCases";
 import { createTransaction, deleteTransaction } from "@/features/budget/application/budgetUseCases";
-import { isValidDateKey, isValidMonthKey, toLocalDateKey } from "../domain/diaryDate";
+import { isValidDateKey, isValidMonthKey, parseImageDataUrl, toAppDateKey } from "../domain/diaryDate";
 import { diaryRepository } from "../infrastructure/diaryRepository";
 import type { CreateDiaryPhotoInput, UpdateDiaryPhotoInput, UpsertDiaryEntryInput } from "./diarySchemas";
 
@@ -23,56 +23,90 @@ export async function getDiaryDay(userId: string, dateKey: string) {
   return { dateKey, entry, photos };
 }
 
+/** Decode the stored data URL of an owned photo into bytes and a content type. */
+export async function getDiaryPhotoImage(userId: string, id: string) {
+  const photo = await diaryRepository.findPhotoImage(userId, id);
+  if (!photo) throw notFound("diary.photoNotFound");
+  const image = parseImageDataUrl(photo.imageData);
+  if (!image) throw notFound("diary.photoNotFound");
+  return image;
+}
+
 export async function saveDiaryEntry(userId: string, input: UpsertDiaryEntryInput) {
   return diaryRepository.upsertEntry(userId, input.dateKey, input.content, input.mood ?? null);
 }
 
+/**
+ * Save a diary photo, optionally creating a linked meal and transaction.
+ *
+ * The meal, the transaction (which moves account balances) and the photo are written by three different features,
+ * each in its own database transaction. To avoid leaving a meal or a changed balance behind when a later step
+ * fails, every check runs first, and if saving the photo fails the meal and transaction created here are undone.
+ */
 export async function createDiaryPhoto(userId: string, input: CreateDiaryPhotoInput) {
   const takenAt = input.takenAt ? new Date(input.takenAt) : new Date();
-  const dateKey = input.dateKey ?? toLocalDateKey(takenAt);
-  const todayKey = toLocalDateKey(new Date());
-  if (dateKey > todayKey) throw badRequest("diary.futureDateNotAllowed");
+  // The server runs in UTC, so use the app time zone. Otherwise 00:00-07:00 in Vietnam would still count as yesterday.
+  const dateKey = input.dateKey ?? toAppDateKey(takenAt);
+  if (dateKey > toAppDateKey(new Date())) throw badRequest("diary.futureDateNotAllowed");
 
-  let mealId: string | null = input.mealId ?? null;
-  if (mealId) {
-    const meal = await diaryRepository.findMealOwned(userId, mealId);
-    if (!meal) throw badRequest("diary.mealNotFound");
-  } else if (input.newMeal) {
-    const createdMeal = await createMealEntry(userId, {
-      mealName: input.newMeal.mealName,
-      grams: input.newMeal.grams,
-      calories: input.newMeal.calories,
-      note: input.newMeal.note ?? null,
-      eatenAt: input.newMeal.eatenAt ? new Date(input.newMeal.eatenAt) : takenAt,
-    });
-    mealId = createdMeal.id;
+  // Validate every existing reference before creating anything.
+  const existingMealId = input.mealId ?? null;
+  if (existingMealId && !(await diaryRepository.findMealOwned(userId, existingMealId))) {
+    throw badRequest("diary.mealNotFound");
+  }
+  const existingTransactionId = input.transactionId ?? null;
+  if (existingTransactionId && !(await diaryRepository.findTransactionOwned(userId, existingTransactionId))) {
+    throw badRequest("diary.transactionNotFound");
   }
 
-  let transactionId: string | null = input.transactionId ?? null;
-  if (transactionId) {
-    const tx = await diaryRepository.findTransactionOwned(userId, transactionId);
-    if (!tx) throw badRequest("diary.transactionNotFound");
-  } else if (input.newTransaction) {
-    const createdTx = await createTransaction(userId, {
-      amount: input.newTransaction.amount,
-      type: input.newTransaction.type,
-      categoryId: input.newTransaction.categoryId ?? undefined,
-      fromAccountId: input.newTransaction.fromAccountId ?? undefined,
-      toAccountId: input.newTransaction.toAccountId ?? undefined,
-      note: input.newTransaction.note ?? undefined,
-      occurredAt: input.newTransaction.occurredAt ? new Date(input.newTransaction.occurredAt) : takenAt,
-    });
-    transactionId = createdTx.id;
-  }
+  let mealId = existingMealId;
+  let createdMealId: string | null = null;
+  let transactionId = existingTransactionId;
+  let createdTransactionId: string | null = null;
 
-  return diaryRepository.createPhoto(userId, {
-    dateKey,
-    takenAt,
-    imageData: input.imageData,
-    caption: input.caption?.trim() || null,
-    mealId,
-    transactionId,
-  });
+  try {
+    if (!mealId && input.newMeal) {
+      const createdMeal = await createMealEntry(userId, {
+        mealName: input.newMeal.mealName,
+        grams: input.newMeal.grams,
+        calories: input.newMeal.calories,
+        note: input.newMeal.note ?? null,
+        eatenAt: input.newMeal.eatenAt ? new Date(input.newMeal.eatenAt) : takenAt,
+      });
+      mealId = createdMealId = createdMeal.id;
+    }
+
+    if (!transactionId && input.newTransaction) {
+      const createdTx = await createTransaction(userId, {
+        amount: input.newTransaction.amount,
+        type: input.newTransaction.type,
+        categoryId: input.newTransaction.categoryId ?? undefined,
+        fromAccountId: input.newTransaction.fromAccountId ?? undefined,
+        toAccountId: input.newTransaction.toAccountId ?? undefined,
+        note: input.newTransaction.note ?? undefined,
+        occurredAt: input.newTransaction.occurredAt ? new Date(input.newTransaction.occurredAt) : takenAt,
+      });
+      transactionId = createdTransactionId = createdTx.id;
+    }
+
+    return await diaryRepository.createPhoto(userId, {
+      dateKey,
+      takenAt,
+      imageData: input.imageData,
+      caption: input.caption?.trim() || null,
+      mealId,
+      transactionId,
+    });
+  } catch (error) {
+    // Undo what this call created. deleteTransaction also reverts the balance change.
+    if (createdTransactionId) {
+      await deleteTransaction(userId, createdTransactionId).catch((e) => console.error("Failed to undo diary transaction", e));
+    }
+    if (createdMealId) {
+      await deleteMealEntry(userId, createdMealId).catch((e) => console.error("Failed to undo diary meal", e));
+    }
+    throw error;
+  }
 }
 
 export async function updateDiaryPhoto(userId: string, input: UpdateDiaryPhotoInput) {
@@ -103,14 +137,16 @@ export async function deleteDiaryPhoto(
   const photo = await diaryRepository.findPhotoForDelete(userId, id);
   if (!photo) throw notFound("diary.photoNotFound");
 
-  const deleted = await diaryRepository.deletePhoto(userId, id);
-  if (!deleted) throw notFound("diary.photoNotFound");
-
+  // Remove the linked records first and the photo last. If a step fails the photo still exists, so the user can retry.
+  // Errors are not swallowed, so a failed transaction delete is never reported as success.
+  if (options?.deleteTransaction && photo.transactionId) {
+    await deleteTransaction(userId, photo.transactionId);
+  }
   if (options?.deleteMeal && photo.mealId) {
     await deleteMealEntry(userId, photo.mealId);
   }
-  if (options?.deleteTransaction && photo.transactionId) {
-    await deleteTransaction(userId, photo.transactionId).catch(() => undefined);
-  }
+
+  const deleted = await diaryRepository.deletePhoto(userId, id);
+  if (!deleted) throw notFound("diary.photoNotFound");
   return { ok: true };
 }

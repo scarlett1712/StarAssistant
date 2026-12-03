@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isValidDateKey } from "../domain/diaryDate";
+import { isValidDateKey, parseImageDataUrl } from "../domain/diaryDate";
 
 const MAX_IMAGE_DATA_LENGTH = 2_000_000;
 
@@ -34,13 +34,8 @@ export const createDiaryPhotoSchema = z.object({
     .string()
     .min(1, "diary.invalidImage")
     .max(MAX_IMAGE_DATA_LENGTH, "diary.invalidImage")
-    .refine(
-      (v) =>
-        v.startsWith("data:image/jpeg;base64,") ||
-        v.startsWith("data:image/png;base64,") ||
-        v.startsWith("data:image/webp;base64,"),
-      "diary.invalidImage",
-    ),
+    // Check the decoded bytes, not only the prefix, so arbitrary text cannot be stored as an "image".
+    .refine((v) => parseImageDataUrl(v) !== null, "diary.invalidImage"),
   caption: z.string().max(500).optional().nullable(),
   dateKey: dateKeySchema.optional(),
   takenAt: z.string().datetime().optional(),

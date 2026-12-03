@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { badRequest, readJson, withUser } from "@/shared/presentation/http";
-import { toLocalMonthKey } from "../../domain/diaryDate";
+import { toAppMonthKey } from "../../domain/diaryDate";
 import {
   createDiaryPhotoSchema,
   updateDiaryPhotoSchema,
@@ -19,7 +19,7 @@ export const getDiary = withUser(
   async (req: NextRequest, userId) => {
     const date = req.nextUrl.searchParams.get("date");
     if (date) return getDiaryDay(userId, date);
-    const month = req.nextUrl.searchParams.get("month") || toLocalMonthKey(new Date());
+    const month = req.nextUrl.searchParams.get("month") || toAppMonthKey(new Date());
     return getDiaryMonth(userId, month);
   },
   { errorCode: "diary.loadFailed" },

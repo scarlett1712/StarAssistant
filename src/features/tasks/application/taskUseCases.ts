@@ -36,6 +36,8 @@ export function createTask(userId: string, input: CreateTaskInput) {
     title: input.title,
     description: input.description ?? null,
     dueAt: input.dueAt ?? null,
+    // Pasting or duplicating a finished task keeps its state. The schema already accepted this field but it was dropped.
+    completed: input.completed ?? false,
     tagId: input.tagId ?? null,
     color: input.color ?? null,
     notification: input.notification ?? false,
