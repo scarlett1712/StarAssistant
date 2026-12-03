@@ -1,0 +1,65 @@
+# Runs the whole stack locally or on a single server: PostgreSQL, the database migrations, and the app.
+#
+#   cp .env.example .env      # then set NEXTAUTH_SECRET (and the optional keys you need)
+#   docker compose up --build
+#
+# The app is then at http://localhost:3000 and its health check at http://localhost:3000/api/health.
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-littlestar}
+      # Override this in .env. The default only suits a machine nobody else can reach.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-littlestar}
+    volumes:
+      # Named volume: the data survives `docker compose down`, and is only removed by `down -v`.
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-littlestar} -d $${POSTGRES_DB:-littlestar}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Not published to the host: only the app, on the internal network, can reach the database.
+
+  # Applies any new migrations, then exits. The app waits for it to finish successfully.
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-littlestar}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-littlestar}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      # Use the database in this stack, whatever .env says for local development.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-littlestar}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-littlestar}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+volumes:
+  db-data:

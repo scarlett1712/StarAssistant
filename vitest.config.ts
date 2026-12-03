@@ -23,6 +23,15 @@ export default defineConfig({
         "src/features/**/*.ts",
         "src/shared/**/*.ts",
       ],
+      // Fails `npm run test:coverage` if coverage drops below today's level (about 48% of statements), so new code
+      // cannot quietly arrive untested. Raise these numbers as coverage improves. The React screens are not counted
+      // because they are not .ts files.
+      thresholds: {
+        statements: 45,
+        branches: 55,
+        functions: 42,
+        lines: 45,
+      },
       exclude: [
         "**/*.test.ts",
         "**/*.d.ts",

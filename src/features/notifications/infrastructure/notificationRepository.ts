@@ -34,19 +34,6 @@ export const notificationRepository = {
     return db.pushSubscription.findFirst({ where: { userId, endpoint }, select: { id: true } });
   },
 
-  /** Drop the oldest registrations beyond `keep`, so a long-lived account does not collect stale devices. */
-  async pruneOldestSubscriptions(userId: string, keep: number) {
-    const stale = await db.pushSubscription.findMany({
-      where: { userId },
-      orderBy: { updatedAt: "desc" },
-      skip: keep,
-      select: { id: true },
-    });
-    if (stale.length === 0) return 0;
-    const { count } = await db.pushSubscription.deleteMany({ where: { id: { in: stale.map((row) => row.id) } } });
-    return count;
-  },
-
   /**
    * Input to selectDueReminders for all users in cron and worker runs, or a single user
    * when syncing on app open.

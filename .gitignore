@@ -30,14 +30,17 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files: real secrets stay out of git, but the template is committed so a new clone knows what to set
 .env*
+!.env.example
 
 # vercel
 .vercel
+
+# editors
+.idea/
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 
-.vercel

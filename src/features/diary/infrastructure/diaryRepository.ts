@@ -109,14 +109,11 @@ export const diaryRepository = {
     id: string,
     data: { caption?: string | null; mealId?: string | null; transactionId?: string | null },
   ) {
-    const existing = await db.diaryPhoto.findFirst({ where: { id, userId }, select: { id: true } });
-    if (!existing) return null;
-    return db.diaryPhoto.update({
-      where: { id },
-      data,
-      include: photoInclude,
-      omit: withoutImage,
-    });
+    // The owner is part of the write's own condition, so it cannot touch someone else's photo even if the id is
+    // known. updateMany does not return the row, so read it back with the same owner check.
+    const { count } = await db.diaryPhoto.updateMany({ where: { id, userId }, data });
+    if (count === 0) return null;
+    return db.diaryPhoto.findFirst({ where: { id, userId }, include: photoInclude, omit: withoutImage });
   },
 
   findPhotoForDelete(userId: string, id: string) {

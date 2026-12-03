@@ -13,6 +13,9 @@ const withNextIntl = createNextIntlPlugin({
 const isDevelopment = process.env.NODE_ENV !== "production";
 
 const nextConfig: NextConfig = {
+  // The Docker image runs a small self-contained server. It is only switched on by the Dockerfile, so the Vercel
+  // deployment, which has its own packaging, builds exactly as before.
+  ...(process.env.BUILD_STANDALONE === "true" ? { output: "standalone" as const } : {}),
   async headers() {
     return [
       {
