@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceDeltas, combineDeltas, revertDeltas, withStartingBalances } from "./balance";
+import { balanceDeltas, combineDeltas, revertDeltas, transactionReferences, withStartingBalances } from "./balance";
 
 const entries = (deltas: Map<string, number>) => Object.fromEntries(deltas);
 
@@ -70,5 +70,35 @@ describe("withStartingBalances", () => {
       ["c", 0],
     ]);
     expect(result[0].name).toBe("Ví");
+  });
+});
+
+describe("transactionReferences", () => {
+  it("keeps a category and source account for an expense and drops the destination", () => {
+    expect(transactionReferences({ type: "EXPENSE", categoryId: "c", fromAccountId: "a", toAccountId: "b" })).toEqual({
+      categoryId: "c",
+      fromAccountId: "a",
+      toAccountId: null,
+    });
+  });
+
+  it("keeps a category and destination account for income and drops the source", () => {
+    expect(transactionReferences({ type: "INCOME", categoryId: "c", fromAccountId: "a", toAccountId: "b" })).toEqual({
+      categoryId: "c",
+      fromAccountId: null,
+      toAccountId: "b",
+    });
+  });
+
+  it("keeps both accounts for a transfer and drops the category", () => {
+    expect(transactionReferences({ type: "TRANSFER", categoryId: "c", fromAccountId: "a", toAccountId: "b" })).toEqual({
+      categoryId: null,
+      fromAccountId: "a",
+      toAccountId: "b",
+    });
+  });
+
+  it("normalizes omitted references to null", () => {
+    expect(transactionReferences({ type: "EXPENSE" })).toEqual({ categoryId: null, fromAccountId: null, toAccountId: null });
   });
 });

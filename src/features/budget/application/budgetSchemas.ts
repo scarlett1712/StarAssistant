@@ -77,12 +77,21 @@ export const createAccountSchema = z.object(
   { error: INVALID_BODY },
 );
 
+/**
+ * Treat null and empty strings as "not provided". z.coerce.number() would turn both into 0 and silently zero an
+ * account's balance when a client sends a blank field.
+ */
+const optionalBalance = z.preprocess(
+  (v) => (v === null || v === "" ? undefined : v),
+  z.coerce.number({ error: messageKey("budget.account.invalidBalance") }).finite(messageKey("budget.account.invalidBalance")).optional(),
+);
+
 /** Update only fields whose values differ from undefined, matching the previous API. */
 export const updateAccountSchema = z.object(
   {
     id: z.unknown().refine(Boolean, messageKey("common.missingId")).pipe(z.string({ error: messageKey("common.missingId") })),
     name: trimmed.optional(),
-    balance: z.coerce.number({ error: messageKey("budget.account.invalidBalance") }).optional(),
+    balance: optionalBalance,
     color: trimmed.optional(),
   },
   { error: INVALID_BODY },

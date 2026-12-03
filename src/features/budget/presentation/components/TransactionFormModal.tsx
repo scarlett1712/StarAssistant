@@ -79,6 +79,8 @@ export function TransactionFormModal({
   }, [isOpen, initialTab, transaction, closeMenus]);
 
   const handleTypeChange = (next: TransactionType) => {
+    // Categories are per type. Keeping the old one would submit an income with an expense category (or the reverse).
+    if (next !== type) setCategoryId("");
     setType(next);
     closeMenus();
   };

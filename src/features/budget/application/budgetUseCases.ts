@@ -1,7 +1,14 @@
 import { HttpError, badRequest, notFound } from "@/shared/application/errors";
 import type { ApiMessageKey } from "@/shared/i18n/apiTranslator";
 import { appMonthRange, appYearRange } from "@/shared/domain/time";
-import { balanceDeltas, combineDeltas, revertDeltas, withStartingBalances, type CategoryKind } from "../domain/balance";
+import {
+  balanceDeltas,
+  combineDeltas,
+  revertDeltas,
+  transactionReferences,
+  withStartingBalances,
+  type CategoryKind,
+} from "../domain/balance";
 import {
   budgetRepository,
   type BudgetTransactionScope,
@@ -63,12 +70,21 @@ export function createAccount(userId: string, input: CreateAccountInput) {
   return budgetRepository.createAccount(userId, input);
 }
 
-export function updateAccount(userId: string, id: string, input: UpdateAccountInput) {
-  return budgetRepository.updateAccount(userId, id, input);
+export async function updateAccount(userId: string, id: string, input: UpdateAccountInput) {
+  const updated = await budgetRepository.updateAccount(userId, id, input);
+  if (updated === 0) throw notFound("budget.account.notFound");
 }
 
-export function deleteAccount(userId: string, id: string) {
-  return budgetRepository.deleteAccount(userId, id);
+/**
+ * Delete an account that has no transactions. Deleting one that does would leave transactions without a source or
+ * destination, so their balance effect could no longer be reverted when they are edited or deleted.
+ */
+export async function deleteAccount(userId: string, id: string) {
+  if ((await budgetRepository.countAccountTransactions(userId, id)) > 0) {
+    throw new HttpError(409, "budget.account.hasTransactions");
+  }
+  const deleted = await budgetRepository.deleteAccount(userId, id);
+  if (deleted === 0) throw notFound("budget.account.notFound");
 }
 
 /** Find an account by case-insensitive name, creating it with a zero balance if needed. Used by the chatbot. */
@@ -132,7 +148,7 @@ export function transactionPeriod(year: number, month?: number): DateRange {
   return month === undefined ? appYearRange(year) : monthRange(year, month);
 }
 
-/** Referenced accounts and categories must belong to the user. */
+/** Referenced accounts and categories must belong to the user, and the category must match the transaction type. */
 async function assertReferencesOwned(scope: BudgetTransactionScope, input: CreateTransactionInput) {
   if (input.fromAccountId && !(await scope.findAccount(input.fromAccountId))) {
     throw ownershipError("budget.transaction.fromAccountNotOwned");
@@ -140,8 +156,11 @@ async function assertReferencesOwned(scope: BudgetTransactionScope, input: Creat
   if (input.toAccountId && !(await scope.findAccount(input.toAccountId))) {
     throw ownershipError("budget.transaction.toAccountNotOwned");
   }
-  if (input.categoryId && !(await scope.findCategory(input.categoryId))) {
-    throw ownershipError("budget.transaction.categoryNotOwned");
+  if (input.categoryId) {
+    const category = await scope.findCategory(input.categoryId);
+    if (!category) throw ownershipError("budget.transaction.categoryNotOwned");
+    // An income category on an expense (or the reverse) would be missed by per-category reports.
+    if (category.type !== input.type) throw badRequest("budget.transaction.categoryTypeMismatch");
   }
 }
 
@@ -152,12 +171,11 @@ async function assertReferencesOwned(scope: BudgetTransactionScope, input: Creat
 export function createTransaction(userId: string, input: CreateTransactionInput) {
   return budgetRepository.inTransaction(userId, async (scope) => {
     await assertReferencesOwned(scope, input);
+    // Same normalization as updateTransaction, so a stray account or category never skews totals.
     const record: TransactionRecordData = {
       amount: input.amount,
       type: input.type,
-      categoryId: input.categoryId ?? null,
-      fromAccountId: input.fromAccountId ?? null,
-      toAccountId: input.toAccountId ?? null,
+      ...transactionReferences(input),
       note: input.note ?? null,
       occurredAt: input.occurredAt ?? new Date(),
     };
@@ -170,7 +188,8 @@ export function createTransaction(userId: string, input: CreateTransactionInput)
 /** Reverse the previous balance changes, apply the new ones and save the edited transaction. */
 export function updateTransaction(userId: string, input: UpdateTransactionInput) {
   return budgetRepository.inTransaction(userId, async (scope) => {
-    const old = await scope.findTransaction(input.id);
+    // Lock the row so a concurrent edit cannot revert the same old balance effect a second time.
+    const old = await scope.findTransactionForUpdate(input.id);
     if (!old) throw ownershipError("budget.transaction.notFoundOrNotOwned");
     await assertReferencesOwned(scope, input);
 
@@ -178,9 +197,7 @@ export function updateTransaction(userId: string, input: UpdateTransactionInput)
     const record: TransactionRecordData = {
       amount: input.amount,
       type: input.type,
-      categoryId: input.type !== "TRANSFER" ? (input.categoryId ?? null) : null,
-      fromAccountId: input.type !== "INCOME" ? (input.fromAccountId ?? null) : null,
-      toAccountId: input.type !== "EXPENSE" ? (input.toAccountId ?? null) : null,
+      ...transactionReferences(input),
       note: input.note ?? null,
       // Preserve the original date when omitted. Earlier versions reset it to the current time.
       occurredAt: input.occurredAt ?? old.occurredAt,
@@ -193,7 +210,7 @@ export function updateTransaction(userId: string, input: UpdateTransactionInput)
 /** Delete the transaction and reverse its balance changes. */
 export function deleteTransaction(userId: string, id: string, options?: { deletePhotos?: boolean }) {
   return budgetRepository.inTransaction(userId, async (scope) => {
-    const old = await scope.findTransaction(id);
+    const old = await scope.findTransactionForUpdate(id);
     if (!old) throw ownershipError("budget.transaction.notFoundOrCannotDelete");
     if (options?.deletePhotos) {
       await scope.deleteLinkedPhotos(id);

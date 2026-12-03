@@ -14,6 +14,30 @@ export interface BalanceMovement {
 /** Signed balance change per account, keyed by accountId. */
 export type BalanceDeltas = Map<string, number>;
 
+export interface TransactionReferences {
+  categoryId: string | null;
+  fromAccountId: string | null;
+  toAccountId: string | null;
+}
+
+/**
+ * Keep only the references that make sense for the transaction type and null the rest:
+ * income and expenses have a category and transfers have none, expenses and transfers have a source account,
+ * and income and transfers have a destination account. Used for both create and update so they store the same shape.
+ */
+export function transactionReferences(input: {
+  type: TransactionKind;
+  categoryId?: string | null;
+  fromAccountId?: string | null;
+  toAccountId?: string | null;
+}): TransactionReferences {
+  return {
+    categoryId: input.type !== "TRANSFER" ? (input.categoryId ?? null) : null,
+    fromAccountId: input.type !== "INCOME" ? (input.fromAccountId ?? null) : null,
+    toAccountId: input.type !== "EXPENSE" ? (input.toAccountId ?? null) : null,
+  };
+}
+
 function addDelta(deltas: BalanceDeltas, accountId: string, delta: number) {
   deltas.set(accountId, (deltas.get(accountId) ?? 0) + delta);
 }

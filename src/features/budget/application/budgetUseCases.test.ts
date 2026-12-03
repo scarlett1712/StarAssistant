@@ -5,6 +5,7 @@ const scope = {
   findAccount: vi.fn(),
   findCategory: vi.fn(),
   findTransaction: vi.fn(),
+  findTransactionForUpdate: vi.fn(),
   createTransaction: vi.fn(),
   updateTransaction: vi.fn(),
   deleteTransaction: vi.fn(),
@@ -18,6 +19,9 @@ vi.mock("../infrastructure/budgetRepository", () => ({
     listBalanceMovementsSince: vi.fn(),
     findAccountByName: vi.fn(),
     createAccount: vi.fn(),
+    updateAccount: vi.fn(),
+    deleteAccount: vi.fn(),
+    countAccountTransactions: vi.fn(),
     findCategoryByName: vi.fn(),
     findCategory: vi.fn(),
     createCategory: vi.fn(),
@@ -40,9 +44,11 @@ import {
   upsertGoal,
   createCategory,
   createTransaction,
+  deleteAccount,
   deleteTransaction,
   findOrCreateAccountByName,
   listAccounts,
+  updateAccount,
   updateTransaction,
 } from "./budgetUseCases";
 
@@ -52,7 +58,7 @@ describe("createTransaction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     scope.findAccount.mockResolvedValue({ id: "acc" });
-    scope.findCategory.mockResolvedValue({ id: "cat" });
+    scope.findCategory.mockResolvedValue({ id: "cat", type: "EXPENSE" });
     scope.createTransaction.mockImplementation(async (data) => ({ id: "t1", ...data }));
   });
 
@@ -91,6 +97,25 @@ describe("createTransaction", () => {
     expect(scope.createTransaction).not.toHaveBeenCalled();
   });
 
+  it("rejects a category whose type does not match the transaction type", async () => {
+    scope.findCategory.mockResolvedValue({ id: "cat", type: "EXPENSE" });
+
+    await expect(createTransaction("u1", { amount: 10, type: "INCOME", toAccountId: "b", categoryId: "cat" })).rejects.toMatchObject({
+      status: 400,
+      code: "budget.transaction.categoryTypeMismatch",
+    });
+    expect(scope.createTransaction).not.toHaveBeenCalled();
+    expect(scope.applyBalanceDeltas).not.toHaveBeenCalled();
+  });
+
+  it("drops references that do not belong to the type, so totals stay consistent", async () => {
+    await createTransaction("u1", { amount: 10, type: "INCOME", toAccountId: "b", fromAccountId: "stray" });
+
+    expect(scope.createTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "INCOME", toAccountId: "b", fromAccountId: null, categoryId: null }),
+    );
+  });
+
   it("skips ownership checks for omitted references", async () => {
     await createTransaction("u1", { amount: 10, type: "INCOME" });
 
@@ -104,11 +129,11 @@ describe("updateTransaction / deleteTransaction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     scope.findAccount.mockResolvedValue({ id: "acc" });
-    scope.findCategory.mockResolvedValue({ id: "cat" });
+    scope.findCategory.mockResolvedValue({ id: "cat", type: "INCOME" });
   });
 
   it("reverts the old effect, applies the new one and drops links that do not fit the new type", async () => {
-    scope.findTransaction.mockResolvedValue({ type: "EXPENSE", amount: 100, fromAccountId: "a", toAccountId: null });
+    scope.findTransactionForUpdate.mockResolvedValue({ type: "EXPENSE", amount: 100, fromAccountId: "a", toAccountId: null });
 
     await updateTransaction("u1", { id: "t1", amount: 40, type: "INCOME", fromAccountId: "a", toAccountId: "b", categoryId: "c" });
 
@@ -119,8 +144,36 @@ describe("updateTransaction / deleteTransaction", () => {
     );
   });
 
+  it("update locks the transaction row before reading it, so concurrent edits cannot double-revert", async () => {
+    scope.findCategory.mockResolvedValue({ id: "c", type: "EXPENSE" });
+    scope.findTransactionForUpdate.mockResolvedValue({ type: "EXPENSE", amount: 100, fromAccountId: "a", toAccountId: null });
+
+    await updateTransaction("u1", { id: "t1", amount: 100, type: "EXPENSE", fromAccountId: "a", categoryId: "c" });
+
+    expect(scope.findTransactionForUpdate).toHaveBeenCalledWith("t1");
+    expect(scope.findTransaction).not.toHaveBeenCalled();
+  });
+
+  it("two sequential edits each apply their delta once", async () => {
+    scope.findCategory.mockResolvedValue({ id: "c", type: "EXPENSE" });
+
+    // First edit 100 -> 40, then the committed row (40) is edited to 70.
+    scope.findTransactionForUpdate.mockResolvedValueOnce({ type: "EXPENSE", amount: 100, fromAccountId: "a", toAccountId: null });
+    await updateTransaction("u1", { id: "t1", amount: 40, type: "EXPENSE", fromAccountId: "a", categoryId: "c" });
+    const first = Object.fromEntries(scope.applyBalanceDeltas.mock.calls[0][0] as Map<string, number>);
+
+    scope.findTransactionForUpdate.mockResolvedValueOnce({ type: "EXPENSE", amount: 40, fromAccountId: "a", toAccountId: null });
+    await updateTransaction("u1", { id: "t1", amount: 70, type: "EXPENSE", fromAccountId: "a", categoryId: "c" });
+    const second = Object.fromEntries(scope.applyBalanceDeltas.mock.calls[1][0] as Map<string, number>);
+
+    expect(first).toEqual({ a: 60 });
+    expect(second).toEqual({ a: -30 });
+    // 100 originally spent, 70 spent now: the account ends up 30 higher overall.
+    expect(first.a + second.a).toBe(30);
+  });
+
   it("update rejects a transaction the user does not own", async () => {
-    scope.findTransaction.mockResolvedValue(null);
+    scope.findTransactionForUpdate.mockResolvedValue(null);
 
     await expect(updateTransaction("u1", { id: "t1", amount: 1, type: "EXPENSE" })).rejects.toMatchObject({
       status: 404,
@@ -129,7 +182,7 @@ describe("updateTransaction / deleteTransaction", () => {
   });
 
   it("delete reverts the balance before removing the record", async () => {
-    scope.findTransaction.mockResolvedValue({ type: "TRANSFER", amount: 30, fromAccountId: "a", toAccountId: "b" });
+    scope.findTransactionForUpdate.mockResolvedValue({ type: "TRANSFER", amount: 30, fromAccountId: "a", toAccountId: "b" });
 
     await deleteTransaction("u1", "t1");
 
@@ -138,7 +191,7 @@ describe("updateTransaction / deleteTransaction", () => {
   });
 
   it("delete rejects a transaction the user does not own", async () => {
-    scope.findTransaction.mockResolvedValue(null);
+    scope.findTransactionForUpdate.mockResolvedValue(null);
 
     await expect(deleteTransaction("u1", "t1")).rejects.toMatchObject({
       status: 404,
@@ -181,6 +234,31 @@ describe("accounts and categories", () => {
 
     await findOrCreateAccountByName("u1", "Ví");
     expect(budgetRepository.createAccount).toHaveBeenCalledWith("u1", { name: "Ví", balance: 0, color: "#A172FD" });
+  });
+
+  it("updateAccount reports a missing account instead of succeeding silently", async () => {
+    vi.mocked(budgetRepository.updateAccount).mockResolvedValue(0);
+
+    await expect(updateAccount("u1", "nope", { name: "x" })).rejects.toMatchObject({
+      status: 404,
+      code: "budget.account.notFound",
+    });
+  });
+
+  it("deleteAccount refuses an account that still has transactions", async () => {
+    vi.mocked(budgetRepository.countAccountTransactions).mockResolvedValue(3);
+
+    await expect(deleteAccount("u1", "a")).rejects.toMatchObject({ status: 409, code: "budget.account.hasTransactions" });
+    expect(budgetRepository.deleteAccount).not.toHaveBeenCalled();
+  });
+
+  it("deleteAccount removes an account with no transactions and reports a missing one", async () => {
+    vi.mocked(budgetRepository.countAccountTransactions).mockResolvedValue(0);
+    vi.mocked(budgetRepository.deleteAccount).mockResolvedValueOnce(1);
+    await expect(deleteAccount("u1", "a")).resolves.toBeUndefined();
+
+    vi.mocked(budgetRepository.deleteAccount).mockResolvedValueOnce(0);
+    await expect(deleteAccount("u1", "gone")).rejects.toMatchObject({ status: 404, code: "budget.account.notFound" });
   });
 
   it("createCategory rejects a duplicate name of the same type", async () => {
@@ -249,6 +327,14 @@ describe("account / category / goal schemas", () => {
     expect(createAccountSchema.parse({ name: " Ví ", balance: "" })).toEqual({ name: "Ví", balance: 0, color: "#A172FD" });
     expect(updateAccountSchema.parse({ id: "a", balance: "20" })).toEqual({ id: "a", balance: 20 });
     expect(goalPeriodSchema.parse({ year: "2026", month: "3" })).toEqual({ year: 2026, month: 3 });
+  });
+
+  it("does not zero an account balance when the update sends null or an empty value", () => {
+    expect(updateAccountSchema.parse({ id: "a", balance: null }).balance).toBeUndefined();
+    expect(updateAccountSchema.parse({ id: "a", balance: "" }).balance).toBeUndefined();
+    expect(updateAccountSchema.parse({ id: "a", balance: 0 }).balance).toBe(0);
+    expect(() => updateAccountSchema.parse({ id: "a", balance: "abc" })).toThrow("budget.account.invalidBalance");
+    expect(() => updateAccountSchema.parse({ id: "a", balance: "Infinity" })).toThrow("budget.account.invalidBalance");
   });
 
   it("keeps legacy error codes", () => {

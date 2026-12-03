@@ -59,6 +59,20 @@ function scopedTransaction(tx: Prisma.TransactionClient, userId: string) {
       return tx.budgetTransaction.findFirst({ where: { id, userId } });
     },
 
+    /**
+     * Read a transaction while holding a row lock until this database transaction ends.
+     * Edits revert the old balance effect and apply the new one, so two concurrent edits that both read the same
+     * old row would otherwise revert it twice and corrupt the balances. The second edit waits here and then reads
+     * the row the first edit committed.
+     */
+    async findTransactionForUpdate(id: string) {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "BudgetTransaction" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE
+      `;
+      if (locked.length === 0) return null;
+      return tx.budgetTransaction.findFirst({ where: { id, userId } });
+    },
+
     createTransaction(data: TransactionRecordData) {
       return tx.budgetTransaction.create({ data: { userId, ...data } });
     },
@@ -109,12 +123,23 @@ export const budgetRepository = {
     return db.budgetAccount.create({ data: { userId, ...input } });
   },
 
-  updateAccount(userId: string, id: string, input: Partial<AccountData>) {
-    return db.budgetAccount.updateMany({ where: { id, userId }, data: input });
+  /** Update an owned account. Returns the number of rows changed, so callers can report a missing account. */
+  async updateAccount(userId: string, id: string, input: Partial<AccountData>) {
+    const { count } = await db.budgetAccount.updateMany({ where: { id, userId }, data: input });
+    return count;
   },
 
+  /** Number of transactions that use this account as source or destination. */
+  countAccountTransactions(userId: string, accountId: string) {
+    return db.budgetTransaction.count({
+      where: { userId, OR: [{ fromAccountId: accountId }, { toAccountId: accountId }] },
+    });
+  },
+
+  /** Delete an owned account. Returns the number of rows removed. */
   async deleteAccount(userId: string, id: string) {
-    await db.budgetAccount.deleteMany({ where: { id, userId } });
+    const { count } = await db.budgetAccount.deleteMany({ where: { id, userId } });
+    return count;
   },
 
   listCategories(userId: string, orderBy: "name" | "createdAt") {

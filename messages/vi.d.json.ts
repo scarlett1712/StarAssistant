@@ -1057,6 +1057,7 @@ declare const messages: {
         "fromAccountNotOwned": "Tài khoản nguồn không hợp lệ hoặc không thuộc về bạn",
         "toAccountNotOwned": "Tài khoản đích không hợp lệ hoặc không thuộc về bạn",
         "categoryNotOwned": "Danh mục không hợp lệ hoặc không thuộc về bạn",
+        "categoryTypeMismatch": "Danh mục không khớp với loại giao dịch",
         "notFoundOrNotOwned": "Giao dịch không tồn tại hoặc không thuộc quyền sở hữu của bạn",
         "notFoundOrCannotDelete": "Giao dịch không tồn tại hoặc không có quyền xóa",
         "selectCategory": "Vui lòng chọn danh mục phân loại.",
@@ -1066,7 +1067,9 @@ declare const messages: {
       },
       "account": {
         "nameRequired": "Tên tài khoản không được để trống",
-        "invalidBalance": "Số dư không hợp lệ"
+        "invalidBalance": "Số dư không hợp lệ",
+        "notFound": "Không tìm thấy tài khoản",
+        "hasTransactions": "Tài khoản này còn giao dịch. Hãy xóa hoặc chuyển các giao dịch trước khi xóa tài khoản."
       },
       "category": {
         "missingNameOrType": "Thiếu tên danh mục hoặc phân loại",
