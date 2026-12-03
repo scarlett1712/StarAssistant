@@ -103,3 +103,32 @@
   --shadow-divider: 0 1px 0 0 rgba(243, 232, 255, 1);
   --shadow-bar-top: 0 -4px 20px rgba(0, 0, 0, 0.08);
 }
+
+/*
+ * Dark theme palette: the only place these colours are written. globals.css reads them and darkContrast.test.ts checks
+ * the contrast between them, so a change that makes a control disappear into its background fails a test.
+ *
+ * Surfaces step up in brightness the closer they are to the user:
+ *   page (#0F172A)  <  card (#1E293B)  <  raised (#334155)  <  raised-hover (#475569)
+ * The first version used #1E293B for both the card and the secondary button, so a secondary button was 1 colour step
+ * (contrast 1.01:1) from the card behind it and could not be seen.
+ *
+ * Not in @theme on purpose: these are not Tailwind utilities, and tokens.test.ts only mirrors --color-* values.
+ */
+:root {
+  --dark-page: #0f172a;
+  --dark-card: #1e293b;
+  /** Fraction of the card colour kept over the page, so translucent glass cards still let the page show through. */
+  --dark-card-opacity: 92%;
+  --dark-raised: #334155;
+  --dark-raised-hover: #475569;
+  /** Outline that makes the edge of a secondary button visible against the card (needs 3:1, WCAG 1.4.11). */
+  --dark-outline: #71829c;
+  --dark-text: #f1f5f9;
+  --dark-text-body: #cbd5e1;
+  --dark-text-muted: #a3b1c6;
+  --dark-accent: #8b5cf6;
+  /** Share of --dark-accent mixed into the card for a soft purple surface. */
+  --dark-accent-soft-opacity: 30%;
+  --dark-accent-text: #d8b4fe;
+}
