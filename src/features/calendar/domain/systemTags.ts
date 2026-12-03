@@ -1,4 +1,4 @@
-import { defaultColors } from "@/shared/theme/palettes";
+import { defaultColors } from "@/shared/domain/defaultColors";
 /** System tag IDs start with "system-" and are never stored in the database. */
 export const SYSTEM_TAG_PREFIX = "system-";
 export const SYSTEM_TAG_IDS = { event: "system-event", task: "system-task" } as const;

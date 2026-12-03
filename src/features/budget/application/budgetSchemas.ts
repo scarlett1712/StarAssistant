@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { optionalDate } from "@/shared/application/schemaFields";
 import { TRANSACTION_TYPES, type CategoryKind, type TransactionKind } from "../domain/balance";
-import { defaultColors } from "@/shared/theme/palettes";
+import { defaultColors } from "@/shared/domain/defaultColors";
 import { messageKey } from "@/shared/application/errors";
 import { HEX_COLOR_PATTERN, MAX_MONEY_VND, MAX_NAME_LENGTH, MAX_NOTE_LENGTH } from "@/shared/domain/limits";
 import { validateTransactionDraft, type TransactionDraft, type TransactionDraftError } from "../domain/transactionDraft";

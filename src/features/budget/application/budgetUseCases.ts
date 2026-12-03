@@ -24,7 +24,7 @@ import type {
   UpdateTransactionInput,
   UpsertGoalInput,
 } from "./budgetSchemas";
-import { defaultColors } from "@/shared/theme/palettes";
+import { defaultColors } from "@/shared/domain/defaultColors";
 
 const DEFAULT_COLOR = defaultColors.tag;
 
