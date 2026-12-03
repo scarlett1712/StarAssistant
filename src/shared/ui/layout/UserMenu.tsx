@@ -33,13 +33,13 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
             exit={{ opacity: 0, y: 10 }}
             role="menu"
             aria-label={tShell("sidebar.userMenu")}
-            className="absolute bottom-[calc(100%-20px)] left-0 w-full overflow-hidden rounded-3xl border border-white/50 bg-white/90 p-2 shadow-2xl backdrop-blur-md z-[200]"
+            className="absolute bottom-[calc(100%-20px)] left-0 w-full overflow-hidden rounded-3xl border border-white/50 bg-surface/90 p-2 shadow-2xl backdrop-blur-md z-[200]"
           >
             <button
               role="menuitem"
               aria-label={isCollapsed ? tShell("sidebar.profile") : undefined}
               onClick={() => { onProfile(); setUserMenuOpen(false); }}
-              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-ink-secondary hover:bg-primary-soft hover:text-primary transition-all cursor-pointer"
+              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-fg-secondary hover:bg-surface-accent hover:text-fg-accent transition-all cursor-pointer"
             >
               <UserIcon className="h-4 w-4 shrink-0" />
               {!isCollapsed && <span>{tShell("sidebar.profile")}</span>}
@@ -49,9 +49,9 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
               role="menuitem"
               aria-label={isCollapsed ? tSettings("menuLabel") : undefined}
               onClick={() => setUserMenuOpen(false)}
-              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-ink-secondary hover:bg-primary-soft hover:text-primary transition-all cursor-pointer"
+              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-fg-secondary hover:bg-surface-accent hover:text-fg-accent transition-all cursor-pointer"
             >
-              <Settings className="h-4 w-4 shrink-0 text-primary" />
+              <Settings className="h-4 w-4 shrink-0 text-fg-accent" />
               {!isCollapsed && <span>{tSettings("menuLabel")}</span>}
             </Link>
             <button
@@ -80,7 +80,7 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
           isCollapsed ? "justify-center p-3" : "p-4"
         } ${userMenuOpen ? "bg-primary-ink" : "bg-primary-action hover:bg-primary-action-hover"}`}
       >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20 overflow-hidden">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface/20 overflow-hidden">
           {userAvatar ? (
             <img src={userAvatar} alt={tShell("sidebar.avatarAlt")} className="h-full w-full object-cover" />
           ) : (

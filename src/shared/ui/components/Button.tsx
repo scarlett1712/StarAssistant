@@ -7,8 +7,8 @@ export type ButtonSize = "sm" | "md" | "lg";
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary: "bg-primary-action text-white shadow-md hover:bg-primary-action-hover",
-  secondary: "btn-secondary bg-surface-muted text-ink hover:bg-line",
-  ghost: "text-ink-muted hover:bg-surface-muted",
+  secondary: "btn-secondary bg-surface-raised text-fg hover:bg-surface-raised-hover",
+  ghost: "text-fg-muted hover:bg-surface-raised",
   danger: "bg-danger-action text-white shadow-md hover:bg-red-700",
 };
 
@@ -79,8 +79,8 @@ export function IconButton({ label, className, type = "button", children, ...pro
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex items-center justify-center rounded-full p-1.5 text-ink-muted transition-colors",
-        "hover:bg-surface-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center rounded-full p-1.5 text-fg-muted transition-colors",
+        "hover:bg-surface-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-50",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action",
         className,
       )}

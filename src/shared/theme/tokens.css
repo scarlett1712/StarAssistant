@@ -132,3 +132,67 @@
   --dark-accent-soft-opacity: 30%;
   --dark-accent-text: #d8b4fe;
 }
+
+/*
+ * Semantic colours: the name says the job (page card, inset field, body text), and the value switches with the theme.
+ * Components in src/shared/ui use these, so they need no per-class override for the dark theme.
+ *
+ * Light values are identical to the colours they replace (white, gray-50, ink-*, line...). Dark values come from the
+ * --dark-* palette above, so darkContrast.test.ts and semanticTokens.test.ts keep them readable.
+ *
+ * Screens that still use bg-white, text-gray-* and so on are handled by the older html.dark overrides in globals.css.
+ */
+:root {
+  --surface: #ffffff;
+  --surface-sunken: #f9fafb;
+  --surface-raised: #f3f4f6;
+  --surface-raised-hover: #e5e7eb;
+  --surface-accent: #f5f3ff;
+  --surface-accent-strong: #f3e8ff;
+  --edge: #e5e7eb;
+  --edge-soft: #f3e8ff;
+  --edge-accent: #e9d5ff;
+  --fg-strong: #1f2937;
+  --fg: #374151;
+  --fg-secondary: #4b5563;
+  --fg-muted: #6b7280;
+  --fg-subtle: #9ca3af;
+  --fg-accent: #a172fd;
+}
+
+html.dark {
+  --surface: var(--dark-card);
+  --surface-sunken: var(--dark-raised);
+  --surface-raised: var(--dark-raised);
+  --surface-raised-hover: var(--dark-raised-hover);
+  --surface-accent: color-mix(in srgb, var(--dark-accent) var(--dark-accent-soft-opacity), var(--dark-card));
+  --surface-accent-strong: color-mix(in srgb, var(--dark-accent) var(--dark-accent-soft-opacity), var(--dark-card));
+  --edge: rgba(148, 163, 184, 0.22);
+  --edge-soft: rgba(148, 163, 184, 0.22);
+  --edge-accent: rgba(148, 163, 184, 0.22);
+  --fg-strong: var(--dark-text);
+  --fg: var(--dark-text-body);
+  --fg-secondary: var(--dark-text-body);
+  --fg-muted: var(--dark-text-muted);
+  --fg-subtle: var(--dark-text-muted);
+  --fg-accent: var(--dark-accent-text);
+}
+
+/* Registers the variables above as Tailwind colours: bg-surface, bg-surface-raised, text-fg-muted, border-edge... */
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-raised-hover: var(--surface-raised-hover);
+  --color-surface-accent: var(--surface-accent);
+  --color-surface-accent-strong: var(--surface-accent-strong);
+  --color-edge: var(--edge);
+  --color-edge-soft: var(--edge-soft);
+  --color-edge-accent: var(--edge-accent);
+  --color-fg-strong: var(--fg-strong);
+  --color-fg: var(--fg);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-fg-accent: var(--fg-accent);
+}

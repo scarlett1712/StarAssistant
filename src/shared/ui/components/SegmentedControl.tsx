@@ -57,7 +57,7 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       className={cn(
         "grid gap-1 rounded-full p-1 font-bold",
-        surface === "white" ? "bg-white/95 shadow-sm border border-white/60" : "bg-primary-soft",
+        surface === "white" ? "bg-surface/95 shadow-sm border border-white/60" : "bg-surface-accent",
         size === "sm" ? "text-xs" : "text-sm",
         className,
       )}
@@ -80,7 +80,7 @@ export function SegmentedControl<T extends string>({
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
               "rounded-full py-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action",
-              selected ? "bg-primary-action text-white shadow-sm" : "text-ink-muted hover:text-primary-strong",
+              selected ? "bg-primary-action text-white shadow-sm" : "text-fg-muted hover:text-primary-strong",
             )}
           >
             {option.label}
