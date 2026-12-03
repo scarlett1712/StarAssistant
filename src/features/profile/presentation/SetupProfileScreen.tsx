@@ -76,7 +76,7 @@ export default function SetupProfileScreen() {
   }
 
   return (
-    <StarBackground>
+    <StarBackground landmark>
       <div className="flex min-h-dvh items-center justify-center p-5">
         <div className="w-full max-w-[480px] rounded-panel bg-white p-8 shadow-card">
           <h1 className="mb-1 text-center text-3xl font-bold text-primary">{t("setup.title")}</h1>

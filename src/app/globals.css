@@ -15,6 +15,22 @@ html.dark {
   color-scheme: dark;
 }
 
+/*
+ * Respect the system setting "reduce motion" (WCAG 2.3.3). Nothing in the app is essential motion, so animations and
+ * transitions are effectively switched off for people who asked for that, including those prone to dizziness or
+ * nausea. A near-zero duration, rather than none, still lets "animationend" and "transitionend" handlers run.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 html.dark body {
   background: #0f172a;
   color: #e2e8f0;

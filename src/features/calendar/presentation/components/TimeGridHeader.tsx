@@ -22,15 +22,18 @@ export function TimeGridHeader({ view, weekDays, date, hiddenCount, onShowAllHou
 
   return (
     <div className="grid grid-cols-8 border-b border-gray-100 py-3">
-      <div
-        role={hasHidden ? "button" : undefined}
-        onClick={() => {
-          if (hasHidden) onShowAllHours();
-        }}
-        className={cn("col-span-1 text-center text-xs font-bold text-gray-400", hasHidden && "cursor-pointer text-primary underline")}
-      >
-        {hasHidden ? tc("timeGrid.showHidden", { count: String(hiddenCount) }) : tc("timeGrid.hour")}
-      </div>
+      {hasHidden ? (
+        // A real button: the text is a control only while hours are hidden, and it was a div that no keyboard could use.
+        <button
+          type="button"
+          onClick={onShowAllHours}
+          className="col-span-1 cursor-pointer text-center text-xs font-bold text-primary-strong underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action"
+        >
+          {tc("timeGrid.showHidden", { count: String(hiddenCount) })}
+        </button>
+      ) : (
+        <div className="col-span-1 text-center text-xs font-bold text-ink-muted">{tc("timeGrid.hour")}</div>
+      )}
       {view === "week" ? (
         weekDays.map((day) => (
           <div key={day.toISOString()} className="col-span-1 flex flex-col items-center text-center">

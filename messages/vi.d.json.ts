@@ -165,7 +165,13 @@ declare const messages: {
       "budget": "Xèng xèng",
       "chat": "Chat chat"
     },
+    "a11y": {
+      "skipToContent": "Bỏ qua điều hướng, tới nội dung chính",
+      "mainNavigation": "Điều hướng chính",
+      "mobileNavigation": "Điều hướng trên điện thoại"
+    },
     "sidebar": {
+      "userMenu": "Menu tài khoản",
       "collapsedLogo": "⭐",
       "expand": "Mở rộng",
       "collapse": "Thu gọn",
@@ -199,6 +205,8 @@ declare const messages: {
     },
     "notifications": {
       "aria": "Thông báo nhắc nhở",
+      "ariaWithCount": "Thông báo nhắc nhở, {count} chưa đọc",
+      "unread": "Chưa đọc",
       "title": "Thông báo",
       "markAllRead": "Đọc tất cả",
       "clearAll": "Xóa hết",
@@ -319,9 +327,19 @@ declare const messages: {
       "unsupported": "Trình duyệt không hỗ trợ thông báo hệ thống."
     }
   },
+  "errorPage": {
+    "somethingWentWrong": "Ôi, có trục trặc rồi!",
+    "somethingWentWrongHint": "Star chưa tải được trang này. Cậu thử lại nhé, nếu vẫn lỗi thì quay về trang chủ.",
+    "retry": "Thử lại",
+    "backHome": "Về trang chủ",
+    "notFoundTitle": "Không tìm thấy trang",
+    "notFoundHint": "Trang cậu tìm không tồn tại hoặc đã được chuyển đi.",
+    "errorCode": "Mã lỗi: {digest}",
+    "loading": "Đang tải..."
+  },
   "app": {
     "name": "Little Star",
-    "description": "Little Star - Personal health management with virtual pet",
+    "description": "Little Star - Trợ lý cá nhân đa năng kết hợp AI, theo dõi sức khỏe và tài chính cá nhân",
     "manifest": {
       "name": "Little Star - Trợ lý cá nhân AI",
       "shortName": "Little Star",

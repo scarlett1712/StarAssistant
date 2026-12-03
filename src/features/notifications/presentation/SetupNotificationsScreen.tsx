@@ -42,7 +42,7 @@ export default function SetupNotificationsScreen() {
   }
 
   return (
-    <StarBackground>
+    <StarBackground landmark>
       <div className="flex min-h-screen items-center justify-center p-5">
         <div className="w-full max-w-[420px] rounded-panel bg-white p-8 shadow-card">
           {/* Bell icon */}

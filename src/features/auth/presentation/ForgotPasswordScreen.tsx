@@ -128,7 +128,7 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <StarBackground>
+    <StarBackground landmark>
       <AuthCard
         icon={step === 3 ? "🎉" : "🔐"}
         title={

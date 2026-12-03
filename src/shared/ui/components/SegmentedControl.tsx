@@ -1,5 +1,8 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "./cn";
+import { nextRadioIndex } from "./radioNavigation";
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -18,7 +21,13 @@ interface SegmentedControlProps<T extends string> {
   className?: string;
 }
 
-/** Single-choice button group with equally sized segments for transaction types, time ranges or similar options. */
+/**
+ * Single-choice button group with equally sized segments for transaction types, time ranges or similar options.
+ *
+ * Follows the WAI-ARIA radio group pattern: the group is one Tab stop, and the arrow keys move between and select the
+ * options. Before, every segment was its own Tab stop and the arrows did nothing, so a keyboard user had to Tab through
+ * every option and the "radio" role promised behaviour it did not have.
+ */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -28,6 +37,20 @@ export function SegmentedControl<T extends string>({
   surface = "soft",
   className,
 }: SegmentedControlProps<T>) {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = nextRadioIndex(event.key, index, options.length);
+    if (next === null) return;
+    event.preventDefault();
+    onChange(options[next].value);
+    buttons.current[next]?.focus();
+  };
+
   return (
     <div
       role="radiogroup"
@@ -40,18 +63,24 @@ export function SegmentedControl<T extends string>({
       )}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
-      {options.map((option) => {
+      {options.map((option, index) => {
         const selected = option.value === value;
         return (
           <button
             key={option.value}
+            ref={(element) => {
+              buttons.current[index] = element;
+            }}
             type="button"
             role="radio"
             aria-checked={selected}
+            // Only the selected option is in the Tab order. The arrow keys reach the others.
+            tabIndex={index === selectedIndex ? 0 : -1}
             onClick={() => onChange(option.value)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              "rounded-full py-2 text-center transition-all",
-              selected ? "bg-primary text-white shadow-sm" : "text-ink-muted hover:text-primary",
+              "rounded-full py-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action",
+              selected ? "bg-primary-action text-white shadow-sm" : "text-ink-muted hover:text-primary-strong",
             )}
           >
             {option.label}

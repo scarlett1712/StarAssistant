@@ -3,7 +3,9 @@
 import type { DragEvent, ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { format, isSameDay, isSameMonth } from "date-fns";
+import { formatDate } from "@/shared/i18n/format";
 import { cn } from "@/shared/ui/components";
+import { keyboardActivation } from "@/shared/client/hooks";
 
 interface MonthGridProps {
   /** Complete visible weeks, including dates from adjacent months. */
@@ -48,11 +50,14 @@ export function MonthGrid({
         return (
           <div
             key={day.toISOString()}
+            {...keyboardActivation(() => onDayClick(day))}
+            aria-label={formatDate(day, "PPPP")}
+            aria-current={isToday ? "date" : undefined}
             onDragOver={onDayDrop ? (e) => e.preventDefault() : undefined}
             onDrop={onDayDrop ? (e) => onDayDrop(e, day) : undefined}
             onClick={() => onDayClick(day)}
             className={cn(
-              "group flex cursor-pointer flex-col justify-between rounded-2xl border border-gray-50 p-2 transition-colors",
+              "group flex cursor-pointer flex-col justify-between rounded-2xl border border-gray-50 p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action",
               cellClassName,
               isSameMonth(day, month) ? "bg-white" : "bg-gray-50/50 opacity-40",
               isToday ? "bg-purple-50/20 ring-2 ring-primary/20" : "hover:bg-purple-50/10",

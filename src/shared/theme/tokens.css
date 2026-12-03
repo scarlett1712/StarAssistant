@@ -35,6 +35,13 @@
   /* Status colors */
   --color-success: #10B981;
   --color-danger: #EF4444;
+  /* Readable variants for small text. The brand colours above are right for icons, borders and large type but fail
+     the 4.5:1 contrast minimum for body text: white on #A172FD is 3.31:1 and #EF4444 on white is 3.76:1. */
+  --color-primary-action: #7C3AED;
+  --color-primary-action-hover: #6D28D9;
+  --color-danger-action: #DC2626;
+  --color-danger-text: #B91C1C;
+  --color-success-text: #047857;
 
   /* Sticky note */
   --color-note: #fdfd96;

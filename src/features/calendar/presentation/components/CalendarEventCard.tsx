@@ -3,6 +3,7 @@
 import type { CSSProperties } from "react";
 import { format } from "date-fns";
 import { cn } from "@/shared/ui/components";
+import { keyboardActivation } from "@/shared/client/hooks";
 import type { CalendarItem } from "../types";
 import type { EventLayout } from "../calendarUtils";
 
@@ -38,13 +39,17 @@ export function CalendarEventCard({ event, variant, colorStyle, layout, onOpen }
     e.stopPropagation();
     onOpen();
   };
+  // Enter and Space open it too, and it is announced as a button named after the event.
+  const keyboard = keyboardActivation(onOpen);
 
   if (variant === "month") {
     return (
       <div
+        {...keyboard}
         onClick={open}
+        aria-label={event.title}
         style={colorStyle}
-        className="truncate rounded-r-lg px-2 py-1 text-2xs font-bold transition-all hover:brightness-95"
+        className="truncate rounded-r-lg px-2 py-1 text-2xs font-bold transition-all hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action"
       >
         {event.title}
       </div>
@@ -57,11 +62,13 @@ export function CalendarEventCard({ event, variant, colorStyle, layout, onOpen }
 
   return (
     <div
+      {...keyboard}
       onClick={open}
+      aria-label={`${event.title}, ${timeRange}`}
       title={`${event.title} (${timeRange})${event.description ? " - " + event.description : ""}`}
       style={{ top: layout?.top, height: layout?.height, left: layout?.left, width: layout?.width, zIndex: 20, ...colorStyle }}
       className={cn(
-        "absolute flex cursor-pointer select-none flex-col justify-between overflow-hidden font-bold shadow-sm transition-all hover:z-40 hover:brightness-95",
+        "absolute flex cursor-pointer select-none flex-col justify-between overflow-hidden font-bold shadow-sm transition-all hover:z-40 hover:brightness-95 focus-visible:z-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action",
         classes.card,
       )}
     >

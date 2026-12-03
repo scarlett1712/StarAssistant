@@ -132,7 +132,7 @@ export function CalendarGrid({
     );
 
   return (
-      <main className="col-span-12 lg:col-span-9 bg-white rounded-4xl p-6 shadow-sm border border-gray-100 flex flex-col min-h-[600px]">
+      <section className="col-span-12 lg:col-span-9 bg-white rounded-4xl p-6 shadow-sm border border-gray-100 flex flex-col min-h-[600px]">
         {/* Main Grid Header */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-gray-100 pb-5 mb-5">
           <div id="tour-cal-views" className="flex items-center gap-2 bg-primary-soft p-1 rounded-full text-xs font-bold shadow-sm">
@@ -183,6 +183,6 @@ export function CalendarGrid({
             />
           )}
         </div>
-      </main>
+      </section>
   );
 }

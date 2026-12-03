@@ -18,11 +18,20 @@ export function HourLabels({ hiddenHours, onHourClick }: HourLabelsProps) {
         <div
           key={hour}
           role="button"
+          tabIndex={0}
+          aria-label={`${hourLabel(hour)}. ${tc("timeGrid.clickToHide")}`}
           onClick={(e) => {
             e.preventDefault();
             onHourClick(hour, e.clientX, e.clientY);
           }}
-          className="flex h-[50px] cursor-pointer items-center justify-center border-b border-gray-50 text-2xs font-bold text-gray-400 transition-colors hover:bg-gray-50"
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            // A keyboard has no pointer position, so open the menu next to the label instead.
+            const box = e.currentTarget.getBoundingClientRect();
+            onHourClick(hour, box.right, box.top + box.height / 2);
+          }}
+          className="flex h-[50px] cursor-pointer items-center justify-center border-b border-gray-50 text-2xs font-bold text-ink-muted transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-action"
           title={tc("timeGrid.clickToHide")}
         >
           {hourLabel(hour)}

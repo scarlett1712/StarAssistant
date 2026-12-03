@@ -17,24 +17,33 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
   useClickOutside(notifRef, () => setShowNotifDropdown(false), showNotifDropdown);
+  const unreadCount = notifications.filter((n) => !n.read).length;
   return (
     <div ref={notifRef} className="relative shrink-0">
       <button
+        type="button"
         onClick={() => setShowNotifDropdown(!showNotifDropdown)}
-        aria-label={tShell("notifications.aria")}
-        className="relative rounded-full bg-white p-2 text-gray-500 shadow-sm hover:text-primary border border-purple-100 hover:bg-primary-soft transition-all cursor-pointer"
+        aria-expanded={showNotifDropdown}
+        aria-haspopup="dialog"
+        // The count is part of the name. A visible badge that a screen reader never announced was invisible to it.
+        aria-label={unreadCount > 0 ? tShell("notifications.ariaWithCount", { count: String(unreadCount) }) : tShell("notifications.aria")}
+        className="relative rounded-full bg-white p-2 text-ink-muted shadow-sm hover:text-primary border border-purple-100 hover:bg-primary-soft transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action"
       >
-        <Bell className="h-4.5 w-4.5" />
-        {notifications.filter(n => !n.read).length > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-4xs font-bold text-white">
-            {notifications.filter(n => !n.read).length}
+        <Bell aria-hidden="true" className="h-4.5 w-4.5" />
+        {unreadCount > 0 && (
+          <span aria-hidden="true" className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-danger-action text-4xs font-bold text-white">
+            {unreadCount}
           </span>
         )}
       </button>
       <AnimatePresence>
         {showNotifDropdown && (
           <>
-            <div className="absolute right-0 top-full mt-2 w-[calc(100vw-3rem)] max-w-xs sm:w-80 overflow-hidden rounded-3xl border border-purple-100 bg-white/95 p-4 shadow-2xl backdrop-blur-md z-[200]">
+            <div
+              role="region"
+              aria-label={tShell("notifications.title")}
+              className="absolute right-0 top-full mt-2 w-[calc(100vw-3rem)] max-w-xs sm:w-80 overflow-hidden rounded-3xl border border-purple-100 bg-white/95 p-4 shadow-2xl backdrop-blur-md z-[200]"
+            >
               <div className="flex items-center justify-between border-b border-gray-100 pb-2 mb-3">
                 <p className="text-sm font-black text-gray-800">{tShell("notifications.title")}</p>
                 <div className="flex gap-2">
@@ -48,7 +57,7 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
                   )}
                   <button
                     onClick={clearAllNotifs}
-                    className="text-2xs font-bold text-red-500 hover:underline"
+                    className="text-2xs font-bold text-danger-text hover:underline"
                   >
                     {tShell("notifications.clearAll")}
                   </button>
@@ -57,13 +66,17 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
 
               <div className="max-h-64 overflow-y-auto space-y-2 scrollbar-thin">
                 {notifications.length === 0 ? (
-                  <p className="text-xs text-gray-400 text-center py-6">{tShell("notifications.empty")}</p>
+                  <p className="text-xs text-ink-muted text-center py-6">{tShell("notifications.empty")}</p>
                 ) : (
                   notifications.map((n) => (
-                    <div
+                    // A button, so it can be focused and activated with Enter or Space. It was a div with a click
+                    // handler, which a keyboard user could not use to mark a notification as read.
+                    <button
+                      type="button"
                       key={n.id}
                       onClick={() => markAsRead(n.id)}
-                      className={`p-3 rounded-2xl border transition-all text-left cursor-pointer ${
+                      aria-label={n.read ? undefined : `${tShell("notifications.unread")}: ${n.title}. ${n.message}`}
+                      className={`block w-full p-3 rounded-2xl border transition-all text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action ${
                         n.read
                           ? "bg-gray-50/50 border-gray-100/50 text-gray-500"
                           : "bg-purple-50/30 border-purple-100/50 text-gray-800 hover:bg-purple-50/50"
@@ -73,10 +86,10 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
                         <span className="text-caption font-black text-primary">
                           {n.title}
                         </span>
-                        <span className="text-3xs text-gray-400 shrink-0 mt-0.5">{n.timestamp}</span>
+                        <span className="text-3xs text-ink-muted shrink-0 mt-0.5">{n.timestamp}</span>
                       </div>
                       <p className="text-xs font-bold mt-1 line-clamp-2 leading-relaxed">{n.message}</p>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>

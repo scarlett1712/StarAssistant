@@ -25,11 +25,12 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
       <div className="flex h-full flex-col">
         {/* Logo/Brand */}
         <div className="mb-12 flex items-center justify-between px-2">
+          {/* The brand is a name, not a section heading. As an h2 it came before the page's h1 in the outline. */}
           {!isCollapsed && (
-            <h2 className="text-2xl font-black tracking-tight text-primary transition-all">{tApp("name")}</h2>
+            <p className="text-2xl font-black tracking-tight text-primary transition-all">{tApp("name")}</p>
           )}
           {isCollapsed && (
-            <h2 className="text-2xl font-black tracking-tight text-primary transition-all">{tShell("sidebar.collapsedLogo")}</h2>
+            <p aria-hidden="true" className="text-2xl font-black tracking-tight text-primary transition-all">{tShell("sidebar.collapsedLogo")}</p>
           )}
           <IconButton
             onClick={onToggle}
@@ -41,7 +42,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 space-y-3">
+        <nav className="flex-1 space-y-3" aria-label={tShell("a11y.mainNavigation")}>
           {sidebarLinks.map((link) => {
             const Icon = link.icon;
             const isActive = isRouteActive(pathname, link.href);
@@ -57,8 +58,12 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
                     : "text-ink-muted hover:bg-white/50 hover:text-primary"
                 }`}
                 title={isCollapsed ? tShell(link.labelKey) : ""}
+                // A collapsed link shows only an icon, so give it a name. aria-current tells a screen reader which
+                // page is open: the colour that shows it to sighted users is not announced.
+                aria-label={isCollapsed ? tShell(link.labelKey) : undefined}
+                aria-current={isActive ? "page" : undefined}
               >
-                <Icon className={`h-5 w-5 shrink-0 ${isActive ? "text-primary" : "text-ink-subtle group-hover:text-primary"}`} />
+                <Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${isActive ? "text-primary" : "text-ink-subtle group-hover:text-primary"}`} />
                 {!isCollapsed && <span>{tShell(link.labelKey)}</span>}
               </Link>
             );

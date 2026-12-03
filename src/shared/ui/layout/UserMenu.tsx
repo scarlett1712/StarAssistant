@@ -31,9 +31,13 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
+            role="menu"
+            aria-label={tShell("sidebar.userMenu")}
             className="absolute bottom-[calc(100%-20px)] left-0 w-full overflow-hidden rounded-3xl border border-white/50 bg-white/90 p-2 shadow-2xl backdrop-blur-md z-[200]"
           >
             <button
+              role="menuitem"
+              aria-label={isCollapsed ? tShell("sidebar.profile") : undefined}
               onClick={() => { onProfile(); setUserMenuOpen(false); }}
               className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-ink-secondary hover:bg-primary-soft hover:text-primary transition-all cursor-pointer"
             >
@@ -42,6 +46,8 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
             </button>
             <Link
               href={ROUTES.settings}
+              role="menuitem"
+              aria-label={isCollapsed ? tSettings("menuLabel") : undefined}
               onClick={() => setUserMenuOpen(false)}
               className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-ink-secondary hover:bg-primary-soft hover:text-primary transition-all cursor-pointer"
             >
@@ -49,8 +55,10 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
               {!isCollapsed && <span>{tSettings("menuLabel")}</span>}
             </Link>
             <button
+              role="menuitem"
+              aria-label={isCollapsed ? tShell("sidebar.signOut") : undefined}
               onClick={onSignOut}
-              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-red-500 hover:bg-red-50 transition-all cursor-pointer"
+              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-danger-text hover:bg-red-50 transition-all cursor-pointer"
             >
               <LogOut className="h-4 w-4 shrink-0" />
               {!isCollapsed && <span>{tShell("sidebar.signOut")}</span>}
@@ -59,12 +67,18 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
         )}
       </AnimatePresence>
 
-      <div
+      {/* A real button: it can be focused and opened with Enter or Space. It was a div with a click handler, so a
+          keyboard user could not reach Profile, Settings or Sign out at all. */}
+      <button
         id="tour-user-profile"
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={userMenuOpen}
+        aria-label={isCollapsed ? tShell("sidebar.userMenu") : undefined}
         onClick={() => setUserMenuOpen(!userMenuOpen)}
-        className={`flex cursor-pointer items-center gap-3 rounded-3xl text-white shadow-lg transition-all active:scale-95 ${
+        className={`flex w-full cursor-pointer items-center gap-3 rounded-3xl text-left text-white shadow-lg transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action focus-visible:ring-offset-2 ${
           isCollapsed ? "justify-center p-3" : "p-4"
-        } ${userMenuOpen ? "bg-primary-ink" : "bg-primary hover:bg-primary-hover"}`}
+        } ${userMenuOpen ? "bg-primary-ink" : "bg-primary-action hover:bg-primary-action-hover"}`}
       >
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20 overflow-hidden">
           {userAvatar ? (
@@ -79,7 +93,7 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
             <p className="truncate text-xs opacity-70">{tc("app.defaultUserName")}</p>
           </div>
         )}
-      </div>
+      </button>
     </div>
   );
 }

@@ -110,6 +110,7 @@ export default function SettingsScreen() {
               </div>
               <SegmentedControl<ThemeMode>
                 size="sm"
+                ariaLabel={t("themeLabel")}
                 className="w-48"
                 options={[
                   { value: "light", label: t("themeLight") },
@@ -125,6 +126,7 @@ export default function SettingsScreen() {
               <span className="text-sm font-bold text-gray-800">{t("fontSizeLabel")}</span>
               <SegmentedControl<FontSizeScale>
                 size="sm"
+                ariaLabel={t("fontSizeLabel")}
                 className="w-60"
                 options={[
                   { value: "sm", label: t("fontSmall") },
@@ -141,12 +143,15 @@ export default function SettingsScreen() {
               <div className="flex items-start gap-3">
                 {settings.notificationsEnabled ? <Bell className="mt-0.5 h-5 w-5 text-primary" /> : <BellOff className="mt-0.5 h-5 w-5 text-gray-400" />}
                 <div>
-                  <p className="text-sm font-bold text-gray-800">{t("notificationsLabel")}</p>
-                  <p className="text-xs text-gray-500">{t("notificationsHint")}</p>
+                  <p id="setting-notifications-label" className="text-sm font-bold text-gray-800">{t("notificationsLabel")}</p>
+                  <p id="setting-notifications-hint" className="text-xs text-ink-muted">{t("notificationsHint")}</p>
                 </div>
               </div>
               <input
                 type="checkbox"
+                role="switch"
+                aria-labelledby="setting-notifications-label"
+                aria-describedby="setting-notifications-hint"
                 checked={settings.notificationsEnabled}
                 disabled={savingKey === "notifications"}
                 onChange={(e) => void patch("notifications", { notificationsEnabled: e.target.checked })}
@@ -158,11 +163,14 @@ export default function SettingsScreen() {
             <div className="space-y-3 border-b border-gray-100 pb-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-sm font-bold text-gray-800">{t("quietHoursLabel")}</p>
-                  <p className="text-xs text-gray-500">{t("quietHoursHint")}</p>
+                  <p id="setting-quiet-label" className="text-sm font-bold text-gray-800">{t("quietHoursLabel")}</p>
+                  <p id="setting-quiet-hint" className="text-xs text-ink-muted">{t("quietHoursHint")}</p>
                 </div>
                 <input
                   type="checkbox"
+                  role="switch"
+                  aria-labelledby="setting-quiet-label"
+                  aria-describedby="setting-quiet-hint"
                   checked={settings.quietHoursEnabled}
                   onChange={(e) => void patch("quietHoursEnabled", { quietHoursEnabled: e.target.checked })}
                   className="h-5 w-5 accent-primary cursor-pointer"
@@ -190,8 +198,9 @@ export default function SettingsScreen() {
 
             {/* Weather City */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 pb-4">
-              <span className="text-sm font-bold text-gray-800">{t("weatherCityLabel")}</span>
+              <span id="setting-weather-label" className="text-sm font-bold text-gray-800">{t("weatherCityLabel")}</span>
               <select
+                aria-labelledby="setting-weather-label"
                 value={settings.weatherCity}
                 onChange={(e) => void patch("weatherCity", { weatherCity: e.target.value as WeatherCity })}
                 className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700"
@@ -205,8 +214,9 @@ export default function SettingsScreen() {
 
             {/* Default Start Route */}
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <span className="text-sm font-bold text-gray-800">{t("defaultStartLabel")}</span>
+              <span id="setting-start-label" className="text-sm font-bold text-gray-800">{t("defaultStartLabel")}</span>
               <select
+                aria-labelledby="setting-start-label"
                 value={settings.defaultStartRoute}
                 onChange={(e) => void patch("defaultStartRoute", { defaultStartRoute: e.target.value })}
                 className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700"
@@ -250,11 +260,14 @@ export default function SettingsScreen() {
           {/* Roaming */}
           <div className="flex items-center justify-between gap-4 border-b border-gray-100 pb-4">
             <div>
-              <p className="text-sm font-bold text-gray-800">{t("starRoamLabel")}</p>
-              <p className="text-xs text-gray-500">{t("starRoamHint")}</p>
+              <p id="setting-roam-label" className="text-sm font-bold text-gray-800">{t("starRoamLabel")}</p>
+              <p id="setting-roam-hint" className="text-xs text-ink-muted">{t("starRoamHint")}</p>
             </div>
             <input
               type="checkbox"
+              role="switch"
+              aria-labelledby="setting-roam-label"
+              aria-describedby="setting-roam-hint"
               checked={settings.starRoamEnabled}
               onChange={(e) => void patch("starRoamEnabled", { starRoamEnabled: e.target.checked })}
               className="h-5 w-5 accent-primary cursor-pointer"
@@ -266,12 +279,15 @@ export default function SettingsScreen() {
             <div className="flex items-start gap-3">
               <Volume2 className="mt-0.5 h-5 w-5 text-primary" />
               <div>
-                <p className="text-sm font-bold text-gray-800">{t("starSoundLabel")}</p>
-                <p className="text-xs text-gray-500">{t("starSoundHint")}</p>
+                <p id="setting-sound-label" className="text-sm font-bold text-gray-800">{t("starSoundLabel")}</p>
+                <p id="setting-sound-hint" className="text-xs text-ink-muted">{t("starSoundHint")}</p>
               </div>
             </div>
             <input
               type="checkbox"
+              role="switch"
+              aria-labelledby="setting-sound-label"
+              aria-describedby="setting-sound-hint"
               checked={settings.starSoundEnabled}
               onChange={(e) => void patch("starSoundEnabled", { starSoundEnabled: e.target.checked })}
               className="h-5 w-5 accent-primary cursor-pointer"
@@ -288,8 +304,9 @@ export default function SettingsScreen() {
                   <button
                     key={p}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => void patch("starPersonality", { starPersonality: p })}
-                    className={`rounded-2xl border p-4 text-left transition ${
+                    className={`rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action ${
                       active
                         ? "border-primary bg-primary-soft ring-2 ring-primary/30"
                         : "border-gray-100 bg-gray-50/70 hover:border-primary/40"

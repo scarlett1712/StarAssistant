@@ -16,21 +16,34 @@ import { PasswordInput } from "./components/PasswordInput";
 import { ROUTES } from "@/shared/config/routes";
 import { LOGIN_RATE_LIMITED_ERROR } from "@/shared/config/auth";
 
+/**
+ * Notices driven by the query string ("?registered=1", "?revoked=1"). Reading the query string forces everything that
+ * contains it out of the server-rendered HTML, so it lives in this small component, inside its own Suspense boundary.
+ * The sign-in form around it then renders on the server: a visitor, a search engine or a screen reader gets the page
+ * at once instead of an empty "Loading" until scripts run.
+ */
+function QueryNotices() {
+  const t = useTranslations("auth");
+  const searchParams = useSearchParams();
+  return (
+    <>
+      {searchParams.get("registered") === "1" && <AuthNotice tone="success">{t("login.justRegistered")}</AuthNotice>}
+      {searchParams.get("revoked") === "1" && <AuthNotice tone="warning">{t("login.sessionRevoked")}</AuthNotice>}
+    </>
+  );
+}
+
 function LoginContent() {
   const t = useTranslations("auth");
   const tc = useTranslations("common");
   const { data, status } = useSession();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
-
-  const justRegistered = searchParams.get("registered") === "1";
-  const sessionRevoked = searchParams.get("revoked") === "1";
 
   useEffect(() => {
     // Go through the home route, which redirects to the landing page chosen in Settings.
@@ -60,10 +73,11 @@ function LoginContent() {
   }
 
   return (
-    <StarBackground>
+    <StarBackground landmark>
       <AuthCard title={t("login.title")} subtitle={t("login.subtitle")}>
-        {justRegistered && <AuthNotice tone="success">{t("login.justRegistered")}</AuthNotice>}
-        {sessionRevoked && <AuthNotice tone="warning">{t("login.sessionRevoked")}</AuthNotice>}
+        <Suspense fallback={null}>
+          <QueryNotices />
+        </Suspense>
         {error && <AuthNotice tone="error">{error}</AuthNotice>}
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -107,10 +121,5 @@ function LoginContent() {
 }
 
 export default function LoginScreen() {
-  const tc = useTranslations("common");
-  return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-gray-500">{tc("action.loading")}</div>}>
-      <LoginContent />
-    </Suspense>
-  );
+  return <LoginContent />;
 }

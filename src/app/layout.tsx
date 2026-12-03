@@ -18,7 +18,9 @@ const nunito = Nunito({
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("app");
   return {
-    title: t("name"),
+    // Each page sets its own title and this template adds the app name: "Nhật ký | Little Star". A tab or a screen
+    // reader announcing the page then tells the user which page it is, not the same name for every page.
+    title: { default: t("name"), template: `%s | ${t("name")}` },
     description: t("description"),
     appleWebApp: {
       capable: true,

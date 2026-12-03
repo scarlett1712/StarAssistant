@@ -177,6 +177,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <UserSettingsProvider>
     <StarBackground>
+      {/* First thing a keyboard user reaches. Invisible until focused, then jumps past the sidebar to the content. */}
+      <a
+        href="#main-content"
+        className="fixed left-3 top-3 z-[400] -translate-y-24 rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow-lg transition-transform focus:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+      >
+        {tShell("a11y.skipToContent")}
+      </a>
       <div className="flex h-[100dvh] items-center justify-center p-0 md:p-8 overflow-hidden">
         {/* Main Inner Frame */}
         <div className="relative flex h-full md:h-[90vh] w-full max-w-[1440px] overflow-hidden rounded-none md:rounded-6xl bg-white/80 shadow-modal backdrop-blur-xl">
@@ -184,16 +191,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Sidebar isCollapsed={isCollapsed} onToggle={() => setIsCollapsed(prev => !prev)} userAvatar={userAvatar} onProfile={() => setShowProfile(true)}
             onPassword={() => setShowChangePassword(true)} onSignOut={() => handleSignOut(ROUTES.login)} />
           {/* Main Content Area */}
-          <main className={`flex-1 overflow-y-auto bg-primary-soft/30 p-3 sm:p-6 md:p-8 ${isKeyboardOpen ? "pb-4" : "pb-28 sm:pb-32"} md:pb-8 transition-all duration-300 flex flex-col overscroll-contain`}>
+          <main id="main-content" tabIndex={-1} className={`outline-none flex-1 overflow-y-auto bg-primary-soft/30 p-3 sm:p-6 md:p-8 ${isKeyboardOpen ? "pb-4" : "pb-28 sm:pb-32"} md:pb-8 transition-all duration-300 flex flex-col overscroll-contain`}>
             <div className={`mx-auto w-full flex-1 flex flex-col transition-all duration-300 ${isCollapsed ? "max-w-7xl" : "max-w-6xl"}`}>
 
               {/* Global Top Header Bar */}
               <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-4 mb-4 md:mb-8 pt-[max(env(safe-area-inset-top),0.75rem)] md:pt-0 pb-3 md:pb-4 border-b border-purple-100/50 shrink-0">
                 {/* When small or half screen: Title on row 1, Subtitle on row 2. When xl+ (full screen): Title and Subtitle inline on row 1 */}
                 <div className="flex flex-col xl:flex-row xl:items-baseline gap-0.5 xl:gap-2 min-w-0">
-                  <h1 className="text-xl sm:text-2xl font-black text-primary-ink capitalize tracking-tight shrink-0">
-                    {pageHeader ? tShell(pageHeader.titleKey) : tApp("name")}
-                  </h1>
+                  {/* The header title is the page's h1 only when the screen has no heading of its own. Diary and
+                      Settings render theirs, and two h1 elements confuse the outline a screen reader navigates by. */}
+                  {pageHeader ? (
+                    <h1 className="text-xl sm:text-2xl font-black text-primary-ink capitalize tracking-tight shrink-0">
+                      {tShell(pageHeader.titleKey)}
+                    </h1>
+                  ) : (
+                    <p className="text-xl sm:text-2xl font-black text-primary-ink capitalize tracking-tight shrink-0">{tApp("name")}</p>
+                  )}
                   <span className="text-gray-300 hidden xl:inline">{tShell("header.separator")}</span>
                   <p className="text-xs sm:text-sm text-gray-500 font-medium">
                     {tShell(pageHeader?.subtitleKey ?? "header.subtitle.fallback")}

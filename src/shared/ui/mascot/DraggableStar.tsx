@@ -46,6 +46,15 @@ type AlertPayload = {
   portions?: PortionOption[];
 };
 
+/** True while an editable field has focus or a dialog is open, when a character moving across the page would get in the way. */
+function isTypingOrDialogOpen(): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  const typing =
+    active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+  return typing || document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 export function DraggableStar({
   onClick,
   isAuthenticated = false,
@@ -246,9 +255,19 @@ export function DraggableStar({
       return;
     }
 
+    // Someone who asked their system for reduced motion should not have a character wandering over the page. It is
+    // still there, and still reacts when touched.
+    const reduceMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) {
+      setMood("idle");
+      return;
+    }
+
     let walkStopTimer: ReturnType<typeof setTimeout>;
     const interval = setInterval(() => {
       if (pointerRef.current.pointerId !== -1) return;
+      // Do not move while the user is typing or a dialog is open: it would drift over what they are working on.
+      if (isTypingOrDialogOpen()) return;
       const maxX = Math.max(16, window.innerWidth - starSize - 16);
       const maxY = Math.max(16, window.innerHeight - starSize - (isMobile ? 90 : 20));
       const nextX = Math.round(16 + Math.random() * (maxX - 16));

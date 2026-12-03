@@ -106,7 +106,7 @@ export default function SetupWaterScreen() {
   }
 
   return (
-    <StarBackground>
+    <StarBackground landmark>
       <div className="flex min-h-dvh items-center justify-center p-5">
         <div className="w-full max-w-[500px] rounded-panel bg-white p-8 shadow-card relative overflow-hidden">
           {/* Glass icon */}

@@ -64,7 +64,7 @@ export default function RegisterScreen() {
   }
 
   return (
-    <StarBackground>
+    <StarBackground landmark>
       <AuthCard title={t("register.title")} subtitle={t("register.subtitle")}>
         {error && <AuthNotice tone="error">{error}</AuthNotice>}
 
