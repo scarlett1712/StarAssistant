@@ -1,59 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bell, Check, X } from "lucide-react";
 import { effects } from "@/shared/theme/tokens";
-import { Button, IconButton, Spinner, useToast } from "@/shared/ui/components";
-import { API_ROUTES } from "@/shared/config/routes";
-import { DATA_SYNC_EVENT, notifyDataChanged } from "@/shared/client/cacheSync";
-import { onStarNotification } from "@/shared/client/appEvents";
-import { apiErrorMessage, apiRequest } from "@/shared/client/api";
+import { Button, IconButton, Spinner } from "@/shared/ui/components";
 import { useUserSettings } from "@/shared/client/settingsContext";
-import { isWithinQuietHours } from "@/shared/domain/settings";
 import { StarPetSprite } from "./StarPetSprite";
-import {
-  fetchWeatherSummary,
-  formatBriefingMessage,
-  formatGuestBriefingMessage,
-  getCelebrateLine,
-  getDragLine,
-  getPokeLine,
-  getSingLine,
-  playStarChime,
-  type PetMood,
-} from "./starPersonalities";
-
-const DESKTOP_STAR_SIZE = 130;
-const MOBILE_STAR_SIZE = 88;
-
-type PortionOption = {
-  label: string;
-  value: string;
-};
-
-/** Dismiss the calorie estimate notification after 2.5 seconds. */
-const ESTIMATE_ALERT_CLOSE_MS = 2500;
-
-type AlertPayload = {
-  message: string;
-  type: string;
-  amountMl?: number;
-  slotId?: string;
-  mealId?: string;
-  mealName?: string;
-  portions?: PortionOption[];
-};
-
-/** True while an editable field has focus or a dialog is open, when a character moving across the page would get in the way. */
-function isTypingOrDialogOpen(): boolean {
-  if (typeof document === "undefined") return false;
-  const active = document.activeElement;
-  const typing =
-    active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
-  return typing || document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
-}
+import { getDragLine, getPokeLine } from "./starPersonalities";
+import { opensBelow, popupPlacement } from "./starGeometry";
+import { useStarSpeech } from "./useStarSpeech";
+import { useStarAlerts } from "./useStarAlerts";
+import { useStarRoam } from "./useStarRoam";
+import { useStarBriefing } from "./useStarBriefing";
 
 export function DraggableStar({
   onClick,
@@ -66,311 +25,22 @@ export function DraggableStar({
 }) {
   const tShell = useTranslations("shell");
   const tc = useTranslations("common");
-  const toast = useToast();
   const { settings, loading: settingsLoading } = useUserSettings();
-  const settingsRef = useRef(settings);
-  useEffect(() => {
-    settingsRef.current = settings;
-  }, [settings]);
-  const [position, setPosition] = useState({ x: 0, y: 0 });
-  const [isMounted, setIsMounted] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  const [alert, setAlert] = useState<AlertPayload | null>(null);
-  const [customPortion, setCustomPortion] = useState("");
-  const [mood, setMood] = useState<PetMood>("idle");
-  const [facing, setFacing] = useState<"left" | "right">("left");
-  const [petSpeech, setPetSpeech] = useState<string | null>(null);
-  const speechTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  const speak = (text: string, durationMs = 4500) => {
-    clearTimeout(speechTimer.current);
-    setPetSpeech(text);
-    if (durationMs > 0) {
-      speechTimer.current = setTimeout(() => setPetSpeech(null), durationMs);
-    }
-  };
-  useEffect(() => () => clearTimeout(speechTimer.current), []);
-  
-  const pointerRef = useRef({
-    pointerId: -1, offsetX: 0, offsetY: 0,
-    startX: 0, startY: 0, moved: false,
+  const { petSpeech, setPetSpeech, speak } = useStarSpeech();
+  const { alert, customPortion, setCustomPortion, showAlert, handleLogWater, handleEstimateMeal } = useStarAlerts();
+  const { position, setPosition, isMounted, isMobile, starSize, mood, setMood, facing, pointerRef, clamp, settingsRef } = useStarRoam({
+    settings,
+    isAlerting: !!alert,
+    speak,
   });
-
-  const starSize = isMobile ? MOBILE_STAR_SIZE : DESKTOP_STAR_SIZE;
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only values (mount flag, viewport size) cannot be read during server rendering
-    setIsMounted(true);
-    const mobile = window.innerWidth < 850;
-    const currentSize = mobile ? MOBILE_STAR_SIZE : DESKTOP_STAR_SIZE;
-    setIsMobile(mobile);
-    setPosition({
-      x: Math.max(10, window.innerWidth - currentSize - 16),
-      y: Math.max(10, window.innerHeight - currentSize - (mobile ? 85 : 20)),
-    });
-    
-    function onResize() {
-      const mob = window.innerWidth < 850;
-      const size = mob ? MOBILE_STAR_SIZE : DESKTOP_STAR_SIZE;
-      setIsMobile(mob);
-      setPosition((prev) => ({
-        x: Math.min(Math.max(10, prev.x), Math.max(10, window.innerWidth - size - 10)),
-        y: Math.min(Math.max(10, prev.y), Math.max(10, window.innerHeight - size - (mob ? 85 : 15))),
-      }));
-    }
-    
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  useEffect(() => {
-    if (!alert) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the portion input when the alert closes
-      setCustomPortion("");
-    }
-  }, [alert]);
-
-  // Increment alertVersion for each notification so an older asynchronous result cannot replace a newer alert.
-  const alertVersion = useRef(0);
-  const autoCloseTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(autoCloseTimer.current), []);
-  const showAlert = (next: AlertPayload | null) => {
-    alertVersion.current += 1;
-    clearTimeout(autoCloseTimer.current);
-    setAlert(next);
-    return alertVersion.current;
-  };
-
-  // Listen to global notifications
-  useEffect(() => {
-    const handleNotification = async (payload: AlertPayload) => {
-      
-      if (payload.type === "meal-estimate" && payload.mealName && payload.mealId) {
-        // Show loading state first!
-        const version = showAlert({
-          type: "meal-estimate-loading",
-          message: tShell("mascot.mealLoading", { mealName: payload.mealName }),
-          mealId: payload.mealId,
-          mealName: payload.mealName,
-        });
-        
-        try {
-          const data = await apiRequest<{ portions: AlertPayload["portions"] }>(API_ROUTES.meals.suggestPortions, {
-            method: "POST",
-            body: { mealName: payload.mealName },
-          });
-          if (version === alertVersion.current) {
-            setAlert({
-              type: "meal-estimate",
-              message: tShell("mascot.mealAskPortion", { mealName: payload.mealName }),
-              mealId: payload.mealId,
-              mealName: payload.mealName,
-              portions: data.portions,
-            });
-          }
-          return;
-        } catch (err) {
-          console.error("Failed to fetch portions:", err);
-        }
-        if (version !== alertVersion.current) return;
-
-        // Fallback standard options if fetch fails
-        setAlert({
-          type: "meal-estimate",
-          message: tShell("mascot.mealAskPortionFallback", { mealName: payload.mealName }),
-          mealId: payload.mealId,
-          mealName: payload.mealName,
-          portions: [
-            { label: tShell("mascot.portionSmall"), value: "small" },
-            { label: tShell("mascot.portionMedium"), value: "medium" },
-            { label: tShell("mascot.portionLarge"), value: "large" }
-          ],
-        });
-      } else {
-        const version = showAlert(payload);
-        if (payload.type === "water" || payload.type === "task") {
-          autoCloseTimer.current = setTimeout(() => {
-            if (version === alertVersion.current) {
-              setAlert(null);
-            }
-          }, 120_000);
-        }
-      }
-    };
-
-    return onStarNotification((detail) => void handleNotification(detail));
-  }, [tShell]);
-
-  // Morning / session startup briefing:
-  // - On login screen (isAuthenticated = false): greet + weather only, without marking session as briefed.
-  // - Inside app (isAuthenticated = true): wait for settings, then greet + weather + today's schedule/tasks.
-  useEffect(() => {
-    if (!isMounted || typeof window === "undefined") return;
-    if (isAuthenticated && settingsLoading) return;
-    if (isAuthenticated && sessionStorage.getItem("star-briefed")) return;
-
-    const now = new Date();
-    const todayStr = now.toDateString();
-    let cancelled = false;
-
-    async function runBriefing() {
-      const currentSettings = settingsRef.current;
-      if (!isAuthenticated) {
-        const weather = await fetchWeatherSummary(currentSettings.weatherCity, { allowGeolocation: false });
-        if (cancelled) return;
-        speak(formatGuestBriefingMessage(currentSettings.starPersonality, now.getHours(), weather), 7000);
-        return;
-      }
-
-      const [weather, tasks, events, tags] = await Promise.all([
-        fetchWeatherSummary(currentSettings.weatherCity),
-        apiRequest<{ title: string; completed: boolean; dueAt?: string | null; tagId?: string | null }[]>(API_ROUTES.tasks).catch(() => []),
-        apiRequest<{ title: string; startAt: string; tagId?: string | null }[]>(API_ROUTES.calendar).catch(() => []),
-        apiRequest<{ id: string; name: string }[]>(API_ROUTES.tags).catch(() => []),
-      ]);
-      if (cancelled) return;
-      sessionStorage.setItem("star-briefed", "1");
-      const tagMap = new Map(tags.map((tag) => [tag.id, tag.name]));
-      const pendingTasks = tasks
-        .filter((t) => !t.completed && (!t.dueAt || new Date(t.dueAt).toDateString() === todayStr))
-        .map((t) => ({ title: t.title, tagName: t.tagId ? tagMap.get(t.tagId) ?? null : null }));
-      const todayEvents = events
-        .filter((e) => new Date(e.startAt).toDateString() === todayStr)
-        .map((e) => ({ title: e.title, tagName: e.tagId ? tagMap.get(e.tagId) ?? null : null }));
-      speak(formatBriefingMessage(currentSettings.starPersonality, now.getHours(), weather, pendingTasks, todayEvents), 10000);
-      if (currentSettings.starSoundEnabled && !isWithinQuietHours(currentSettings)) playStarChime();
-    }
-
-    const t = setTimeout(() => void runBriefing(), 700);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [isMounted, isAuthenticated, settingsLoading]);
-
-  // Autonomous roaming, singing/dancing, and sleepy night state
-  useEffect(() => {
-    if (!isMounted || alert) return;
-    if (!settings.starRoamEnabled) {
-      const hour = new Date().getHours();
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- set the resting mood when roaming is switched off
-      setMood(hour >= 23 || hour < 5 ? "sleepy" : "idle");
-      return;
-    }
-
-    // Someone who asked their system for reduced motion should not have a character wandering over the page. It is
-    // still there, and still reacts when touched.
-    const reduceMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) {
-      setMood("idle");
-      return;
-    }
-
-    let walkStopTimer: ReturnType<typeof setTimeout>;
-    const interval = setInterval(() => {
-      if (pointerRef.current.pointerId !== -1) return;
-      // Do not move while the user is typing or a dialog is open: it would drift over what they are working on.
-      if (isTypingOrDialogOpen()) return;
-      const maxX = Math.max(16, window.innerWidth - starSize - 16);
-      const maxY = Math.max(16, window.innerHeight - starSize - (isMobile ? 90 : 20));
-      const nextX = Math.round(16 + Math.random() * (maxX - 16));
-      const nextY = Math.round(Math.max(80, maxY * (0.45 + Math.random() * 0.55)));
-
-      setPosition((prev) => {
-        setFacing(nextX < prev.x ? "left" : "right");
-        return { x: nextX, y: nextY };
-      });
-      setMood("walking");
-
-      walkStopTimer = setTimeout(() => {
-        if (pointerRef.current.pointerId !== -1) return;
-        const roll = Math.random();
-        const hour = new Date().getHours();
-        if (hour >= 23 || hour < 5) {
-          setMood("sleepy");
-        } else if (roll < 0.32) {
-          setMood("singing");
-          speak(getSingLine(settings.starPersonality), 3800);
-        } else {
-          setMood("idle");
-        }
-      }, 2200);
-    }, 9500);
-
-    return () => {
-      clearInterval(interval);
-      clearTimeout(walkStopTimer);
-    };
-  }, [isMounted, isMobile, starSize, alert, settings.starRoamEnabled, settings.starPersonality]);
-
-  // Celebrate when user completes a task, logs water, or saves a diary photo
-  useEffect(() => {
-    const onSync = (ev: Event) => {
-      const domain = (ev as CustomEvent<{ domain?: string }>).detail?.domain;
-      if (domain === "tasks" || domain === "water" || domain === "diary") {
-        setMood("celebrating");
-        speak(getCelebrateLine(settings.starPersonality), 3600);
-        if (settings.starSoundEnabled && !isWithinQuietHours(settings)) playStarChime();
-        setTimeout(() => setMood((m) => (m === "celebrating" ? "idle" : m)), 3200);
-      }
-    };
-    window.addEventListener(DATA_SYNC_EVENT, onSync);
-    return () => window.removeEventListener(DATA_SYNC_EVENT, onSync);
-  }, [settings]);
-
-  const clamp = (x: number, y: number) => ({
-    x: Math.min(Math.max(10, x), Math.max(10, window.innerWidth - starSize - 10)),
-    y: Math.min(Math.max(10, y), Math.max(10, window.innerHeight - starSize - (isMobile ? 85 : 15))),
-  });
-
-  const handleLogWater = async (amountMl: number) => {
-    try {
-      await apiRequest(API_ROUTES.water, { method: "POST", body: { amountMl } });
-      // Refresh open screens and clear the water cache.
-      notifyDataChanged("water");
-      toast.success(tc("water.loggedNotice", { amountMl: String(amountMl) }));
-    } catch (e) {
-      toast.error(apiErrorMessage(e, tShell("mascot.waterLogFailed")));
-    } finally {
-      showAlert(null);
-    }
-  };
-
-  const handleEstimateMeal = async (mealId: string, portionLabel: string, portionValue: string) => {
-    const version = showAlert({ type: "info", message: tShell("mascot.estimating") });
-    try {
-      const data = await apiRequest<{ success?: boolean; explanation?: string }>(API_ROUTES.meals.estimate, {
-        method: "POST",
-        body: { mealId, portionLabel, portionValue },
-      });
-      if (version !== alertVersion.current) return;
-      if (!data.success) {
-        showAlert(null);
-        return;
-      }
-      const msg = data.explanation || tShell("mascot.estimated");
-      setAlert({ type: "info", message: msg });
-      notifyDataChanged("meals");
-      toast.success(msg);
-      autoCloseTimer.current = setTimeout(() => setAlert(null), ESTIMATE_ALERT_CLOSE_MS);
-    } catch (e) {
-      if (version !== alertVersion.current) return;
-      showAlert(null);
-      toast.error(apiErrorMessage(e, tShell("mascot.estimateFailed")));
-    }
-  };
+  useStarBriefing({ isMounted, isAuthenticated, settingsLoading, settingsRef, speak });
 
   if (!isMounted) return null;
   const isAlerting = !!alert;
-  const bubbleWidth = Math.min(260, window.innerWidth - 24);
-  const bubbleLeft =
-    Math.min(Math.max(12, position.x + starSize / 2 - bubbleWidth / 2), Math.max(12, window.innerWidth - bubbleWidth - 12)) -
-    position.x;
-  const chatPopupWidth = Math.min(320, window.innerWidth - 24);
-  const chatPopupLeft =
-    Math.min(Math.max(12, position.x + starSize / 2 - chatPopupWidth / 2), Math.max(12, window.innerWidth - chatPopupWidth - 12)) -
-    position.x;
-  const openChatBelow = position.y < Math.min(360, window.innerHeight * 0.45);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const { width: bubbleWidth, left: bubbleLeft } = popupPlacement(position, starSize, viewport, 260);
+  const { left: chatPopupLeft } = popupPlacement(position, starSize, viewport, 320);
+  const openChatBelow = opensBelow(position, viewport);
 
   return (
     <>
