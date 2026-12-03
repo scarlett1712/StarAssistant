@@ -65,6 +65,28 @@ export interface PushResult {
   error?: string;
 }
 
+/**
+ * A push service that never answers must not hold the whole reminder run open. Without a timeout, one slow endpoint
+ * delays every other user's reminders because they are all awaited together.
+ */
+export const PUSH_REQUEST_TIMEOUT_MS = 10_000;
+/** Seconds the push service may hold an undelivered reminder. An hour-old "drink water" reminder is no longer useful. */
+export const PUSH_TTL_SECONDS = 60 * 60;
+/** How many of one user's devices are contacted at the same time. */
+const PUSH_CONCURRENCY = 4;
+
+/** Run `work` over `items` with at most `limit` running at once, never rejecting. */
+export async function runWithConcurrency<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await work(item).catch(() => undefined);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 /** Send Web Push to every registered device for the user and remove expired subscriptions on 404 or 410. */
 export async function sendPushToUser(userId: string, payload: PushPayload): Promise<PushResult> {
   try {
@@ -87,10 +109,12 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
 
     let sent = 0;
     let failed = 0;
-    await Promise.allSettled(
-      subscriptions.map(async (sub) => {
+    await runWithConcurrency(subscriptions, PUSH_CONCURRENCY, async (sub) => {
         try {
-          await sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payloadString);
+          await sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payloadString, {
+            timeout: PUSH_REQUEST_TIMEOUT_MS,
+            TTL: PUSH_TTL_SECONDS,
+          });
           sent++;
         } catch (err) {
           failed++;
@@ -102,8 +126,7 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
             console.error(`[WebPush] Error sending push to sub ${sub.id}:`, (err as Error)?.message || err);
           }
         }
-      }),
-    );
+    });
     return { sent, failed, total: subscriptions.length };
   } catch (error) {
     console.error("[WebPush] Failed to send push to user:", error);

@@ -15,6 +15,7 @@ import { createMealSchema } from "@/features/nutrition/application/mealSchemas";
 import { createTaskSchema } from "@/features/tasks/application/taskSchemas";
 import { logWaterSchema } from "@/features/water/application/waterSchemas";
 import { defaultSeriesWindow, generateRecurringInstances } from "@/shared/domain/recurrence";
+import { AGE_YEARS, HEIGHT_CM, MAX_MONEY_VND, WEIGHT_KG, isWithin } from "@/shared/domain/limits";
 import { withAppOffset } from "@/shared/domain/time";
 import { getApiTranslator, type ApiMessageKey } from "@/shared/i18n/apiTranslator";
 import type { ZodError } from "zod";
@@ -25,10 +26,10 @@ import { searchWeb } from "../infrastructure/webSearchClient";
 export type ToolArgs = Record<string, unknown>;
 
 const str = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-/** Return a finite positive number or treat the value as omitted. */
-const positive = (value: unknown) => {
+/** Return a finite number inside the range, or treat the value as omitted. Rejects 1e9 kg and similar nonsense. */
+const inRange = (value: unknown, range: { min: number; max: number }) => {
   const n = Number(value);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  return isWithin(n, range) ? n : undefined;
 };
 /** Constrain an integer to the accepted range, using fallback for invalid input. */
 const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
@@ -65,9 +66,9 @@ const handlers = {
   async update_profile_and_recalculate_goals({ args, userId }) {
     const { dailyCalories, dailyTargetMl } = await recalculateProfileGoals(userId, {
       gender: str(args.gender),
-      weightKg: positive(args.weightKg),
-      heightCm: positive(args.heightCm),
-      age: positive(args.age),
+      weightKg: inRange(args.weightKg, WEIGHT_KG),
+      heightCm: inRange(args.heightCm, HEIGHT_CM),
+      age: inRange(args.age, AGE_YEARS),
       activityLevel: str(args.activityLevel),
     });
     return {
@@ -103,11 +104,22 @@ const handlers = {
   async add_task({ args, userId, sessionId }) {
     const title = str(args.title);
     if (!title) return { error: "Thiếu tiêu đề công việc" };
-    const parsed = createTaskSchema.safeParse({ title });
+    // The deadline is optional, but if the user gave one it must not be dropped: "remind me tomorrow 9am" used to save a
+    // task with no deadline while still telling the user it was added.
+    const parsed = createTaskSchema.safeParse({
+      title,
+      description: str(args.description),
+      dueAt: args.dueAt ? withAppOffset(args.dueAt) : undefined,
+    });
     if (!parsed.success) return invalidArgs(parsed.error);
     const task = await createTask(userId, parsed.data);
     await chatRepository.logAction(sessionId, "ADD_TASK", task);
-    return { success: true, title, message: `Đã thêm nhiệm vụ "${title}" vào ghi chú cho bạn iu nè! 📝` };
+    return {
+      success: true,
+      title,
+      hasDeadline: parsed.data.dueAt != null,
+      message: `Đã thêm nhiệm vụ "${title}" vào ghi chú cho bạn iu nè! 📝`,
+    };
   },
   async add_event({ args, userId, sessionId }) {
     const title = str(args.title);
@@ -203,8 +215,9 @@ export async function executeChatTool(name: string, args: ToolArgs, userId: stri
 
 async function logTransactionFromChat(args: ToolArgs, userId: string, sessionId: string) {
   const value = Number(args.amount);
-  if (!args.amount || isNaN(value) || value <= 0) {
-    return { error: "Số tiền không hợp lệ" };
+  // isNaN alone lets Infinity through. Require a whole, plausible amount, as the transaction API does.
+  if (!args.amount || !Number.isSafeInteger(value) || value <= 0 || value > MAX_MONEY_VND) {
+    return { error: "Số tiền không hợp lệ (cần là số nguyên đồng, lớn hơn 0)" };
   }
   if (!isTransactionKind(args.type)) {
     return { error: "Phân loại không hợp lệ" };

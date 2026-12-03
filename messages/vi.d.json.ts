@@ -1000,6 +1000,7 @@ declare const messages: {
     "auth": {
       "validation": {
         "passwordMinLength": "Mật khẩu tối thiểu 8 ký tự",
+        "passwordMaxLength": "Mật khẩu quá dài (tối đa 72 byte, khoảng 72 ký tự không dấu)",
         "invalidEmail": "Email không hợp lệ",
         "otpLength": "Mã xác thực gồm 6 số",
         "newPasswordMinLength": "Mật khẩu mới phải có tối thiểu 8 ký tự",
@@ -1045,6 +1046,7 @@ declare const messages: {
       "invalidYear": "Năm không hợp lệ",
       "invalidMonth": "Tháng không hợp lệ",
       "invalidPeriod": "Năm và tháng không hợp lệ",
+      "invalidColor": "Màu không hợp lệ (dùng dạng #RRGGBB)",
       "transaction": {
         "invalidAmount": "Số tiền không hợp lệ",
         "invalidType": "Phân loại không hợp lệ",
@@ -1129,6 +1131,7 @@ declare const messages: {
     },
     "notifications": {
       "invalidSubscription": "Dữ liệu đăng ký thông báo không hợp lệ",
+      "tooManyDevices": "Bạn đã đăng ký thông báo trên quá nhiều thiết bị. Hãy tắt thông báo ở thiết bị cũ rồi thử lại.",
       "testPush": {
         "defaultTitle": "Little Star Thông Báo Thử ⭐",
         "defaultBody": "Thông báo thử nghiệm Web Push hoạt động tuyệt vời! 🎉",
@@ -1172,7 +1175,10 @@ declare const messages: {
     },
     "profile": {
       "invalidGender": "Giới tính không hợp lệ",
-      "invalidActivityLevel": "Mức độ hoạt động không hợp lệ"
+      "invalidActivityLevel": "Mức độ hoạt động không hợp lệ",
+      "invalidMeasurement": "Chỉ số cơ thể không hợp lệ",
+      "invalidName": "Tên không hợp lệ",
+      "invalidImage": "Ảnh đại diện không hợp lệ"
     },
     "search": {
       "result": {
@@ -1207,9 +1213,10 @@ declare const messages: {
       "deleteFailed": "Lỗi máy chủ khi xóa nhiệm vụ."
     },
     "water": {
-      "invalidGoal": "Mục tiêu nước không hợp lệ",
+      "invalidGoal": "Mục tiêu nước không hợp lệ (từ 500 đến 6000 ml)",
+      "invalidSlot": "Khung giờ nhắc không hợp lệ",
       "goalMustBePositive": "Mục tiêu nước phải lớn hơn 0",
-      "invalidAmount": "Lượng nước không hợp lệ",
+      "invalidAmount": "Lượng nước không hợp lệ (từ 1 đến 5000 ml)",
       "amountMustBePositive": "Lượng nước phải lớn hơn 0"
     },
     "diary": {

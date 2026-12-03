@@ -65,6 +65,12 @@ export const CHAT_TOOLS = [
         type: "object",
         properties: {
           title: { type: "string", description: "Tiêu đề công việc" },
+          description: { type: "string", description: "Mô tả hoặc ghi chú thêm (tùy chọn)" },
+          dueAt: {
+            type: "string",
+            description:
+              "Hạn chót nếu người dùng có nói (tùy chọn), dạng ISO 8601 kèm múi giờ +07:00, ví dụ 2026-11-15T09:00:00+07:00",
+          },
         },
         required: ["title"],
       },

@@ -2,22 +2,33 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../infrastructure/notificationRepository", () => ({
   notificationRepository: {
-    upsertSubscription: vi.fn(),
+    upsertSubscription: vi.fn(async () => ({ id: "sub1" })),
     deleteSubscription: vi.fn(),
+    deleteAllSubscriptions: vi.fn(),
+    countSubscriptions: vi.fn(async () => 0),
+    findSubscription: vi.fn(async () => null),
     findReminderCandidates: vi.fn(),
     claimReminderKeys: vi.fn(async (keys: string[]) => new Set(keys)),
     pruneSentReminders: vi.fn(),
   },
 }));
+vi.mock("@/shared/infrastructure/sharedRateLimiter", () => ({ pruneRateLimits: vi.fn(async () => 0) }));
 vi.mock("@/shared/infrastructure/webpush", () => ({
   sendPushToUser: vi.fn(async () => ({ sent: 1, failed: 0, total: 1 })),
   getVapidPublicKey: vi.fn(() => ""),
 }));
 
+import { pruneRateLimits } from "@/shared/infrastructure/sharedRateLimiter";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { notificationRepository } from "../infrastructure/notificationRepository";
-import { testPushSchema, unregisterSubscriptionSchema } from "./notificationSchemas";
-import { runReminderCron, sendTestPush, syncUserReminders, unregisterPushSubscription } from "./notificationUseCases";
+import { registerSubscriptionSchema, testPushSchema, unregisterSubscriptionSchema } from "./notificationSchemas";
+import {
+  registerPushSubscription,
+  runReminderCron,
+  sendTestPush,
+  syncUserReminders,
+  unregisterPushSubscription,
+} from "./notificationUseCases";
 
 const NOW = new Date("2026-03-10T01:30:00Z"); // 08:30 in Vietnam.
 
@@ -58,6 +69,26 @@ describe("runReminderCron", () => {
       currentTimeStr: "08:30",
       processed: { tasks: 1, events: 0, water: 2 },
     });
+  });
+});
+
+describe("runReminderCron rate limit housekeeping", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(notificationRepository.findReminderCandidates).mockResolvedValue({ tasks: [], events: [], waterSlots: [], waterLogs: [] });
+  });
+
+  it("removes expired rate limit counters on every run", async () => {
+    await runReminderCron(NOW);
+
+    expect(pruneRateLimits).toHaveBeenCalledWith(2 * 24 * 60 * 60 * 1000, NOW);
+  });
+
+  it("still completes the run when cleaning the counters fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(pruneRateLimits).mockRejectedValueOnce(new Error("db down"));
+
+    await expect(runReminderCron(NOW)).resolves.toMatchObject({ success: true });
   });
 });
 
@@ -138,5 +169,83 @@ describe("syncUserReminders", () => {
     expect(vi.mocked(notificationRepository.findReminderCandidates).mock.calls[0][3]).toBe("u1");
     expect(result.processed).toEqual({ tasks: 1, events: 0, water: 0 });
     expect(notificationRepository.pruneSentReminders).not.toHaveBeenCalled();
+  });
+});
+
+describe("registerSubscriptionSchema", () => {
+  const key = (bytes: number) => Buffer.alloc(bytes, 7).toString("base64url");
+  const valid = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: key(65), auth: key(16) } };
+
+  it("accepts a real-looking subscription", () => {
+    expect(registerSubscriptionSchema.parse(valid)).toEqual(valid);
+  });
+
+  it.each([
+    ["an internal address", "https://127.0.0.1:8080/admin"],
+    ["a cloud metadata address", "https://169.254.169.254/latest/meta-data/"],
+    ["an unknown host", "https://attacker.example.com/collect"],
+    ["plain http", "http://fcm.googleapis.com/fcm/send/abc"],
+    ["an empty endpoint", ""],
+  ])("rejects an endpoint that is %s, so the server never contacts it", (_name, endpoint) => {
+    expect(() => registerSubscriptionSchema.parse({ ...valid, endpoint })).toThrow("notifications.invalidSubscription");
+  });
+
+  it("rejects keys of the wrong size", () => {
+    expect(() => registerSubscriptionSchema.parse({ ...valid, keys: { p256dh: "x", auth: key(16) } })).toThrow(
+      "notifications.invalidSubscription",
+    );
+    expect(() => registerSubscriptionSchema.parse({ ...valid, keys: { p256dh: key(65), auth: key(40) } })).toThrow(
+      "notifications.invalidSubscription",
+    );
+  });
+
+  it("rejects a missing body or missing keys", () => {
+    expect(() => registerSubscriptionSchema.parse(null)).toThrow("notifications.invalidSubscription");
+    expect(() => registerSubscriptionSchema.parse({ endpoint: valid.endpoint })).toThrow("notifications.invalidSubscription");
+  });
+});
+
+describe("registerPushSubscription limits", () => {
+  const input = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "k", auth: "a" } };
+  beforeEach(() => vi.clearAllMocks());
+
+  it("registers a first device", async () => {
+    await expect(registerPushSubscription("u1", input)).resolves.toMatchObject({ success: true });
+    expect(notificationRepository.upsertSubscription).toHaveBeenCalledWith("u1", input.endpoint, input.keys);
+  });
+
+  it("refuses an eleventh device instead of letting one account register endless endpoints", async () => {
+    vi.mocked(notificationRepository.countSubscriptions).mockResolvedValue(10);
+
+    await expect(registerPushSubscription("u1", input)).rejects.toMatchObject({
+      status: 400,
+      code: "notifications.tooManyDevices",
+    });
+    expect(notificationRepository.upsertSubscription).not.toHaveBeenCalled();
+  });
+
+  it("still lets an existing device re-register when the account is at the limit", async () => {
+    vi.mocked(notificationRepository.countSubscriptions).mockResolvedValue(10);
+    vi.mocked(notificationRepository.findSubscription).mockResolvedValue({ id: "sub1" });
+
+    await expect(registerPushSubscription("u1", input)).resolves.toMatchObject({ success: true });
+    expect(notificationRepository.upsertSubscription).toHaveBeenCalled();
+  });
+});
+
+describe("unregisterPushSubscription all devices", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("removes every device of the signed-in user when asked, for example on sign-out", async () => {
+    await unregisterPushSubscription("u1", unregisterSubscriptionSchema.parse({ all: true }));
+
+    expect(notificationRepository.deleteAllSubscriptions).toHaveBeenCalledWith("u1");
+    expect(notificationRepository.deleteSubscription).not.toHaveBeenCalled();
+  });
+
+  it("does not treat a string 'true' as a request to remove everything", async () => {
+    await unregisterPushSubscription("u1", unregisterSubscriptionSchema.parse({ all: "true" }));
+
+    expect(notificationRepository.deleteAllSubscriptions).not.toHaveBeenCalled();
   });
 });

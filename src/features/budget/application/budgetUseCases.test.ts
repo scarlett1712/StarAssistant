@@ -296,8 +296,8 @@ describe("transaction schemas", () => {
 
   it("treats empty optional fields as missing", () => {
     expect(
-      createTransactionSchema.parse({ amount: "12.5", type: "TRANSFER", categoryId: "", fromAccountId: "a", toAccountId: "b", note: "", occurredAt: "" }),
-    ).toEqual({ amount: 12.5, type: "TRANSFER", fromAccountId: "a", toAccountId: "b" });
+      createTransactionSchema.parse({ amount: "12", type: "TRANSFER", categoryId: "", fromAccountId: "a", toAccountId: "b", note: "", occurredAt: "" }),
+    ).toEqual({ amount: 12, type: "TRANSFER", fromAccountId: "a", toAccountId: "b" });
   });
 
   it("applies the client form rules for category and accounts", () => {
@@ -379,5 +379,73 @@ describe("periodQuerySchema", () => {
     expect(() => periodQuerySchema.parse({ year: "26", month: "1" })).toThrow("budget.invalidYear");
     expect(() => periodQuerySchema.parse({ year: null, month: "3" })).toThrow("budget.invalidYear");
     expect(() => goalPeriodSchema.parse({ year: "2026", month: "0" })).toThrow("budget.invalidPeriod");
+  });
+});
+
+describe("money and text limits", () => {
+  const firstMessage = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (error) {
+      return (error as { issues: { message: string }[] }).issues[0].message;
+    }
+  };
+  const expense = { type: "EXPENSE", categoryId: "c", fromAccountId: "a" };
+
+  it("accepts whole amounts up to the limit", () => {
+    expect(createTransactionSchema.parse({ ...expense, amount: 50_000 }).amount).toBe(50_000);
+    expect(createTransactionSchema.parse({ ...expense, amount: 1_000_000_000_000 }).amount).toBe(1_000_000_000_000);
+  });
+
+  it.each([
+    ["a decimal amount", 12.5],
+    ["an astronomically large amount", 1e300],
+    ["an amount over the limit", 1_000_000_000_001],
+    ["infinity", "Infinity"],
+  ])("rejects %s", (_name, amount) => {
+    expect(firstMessage(() => createTransactionSchema.parse({ ...expense, amount }))).toBe("budget.transaction.invalidAmount");
+  });
+
+  it("rejects an overlong note", () => {
+    expect(firstMessage(() => createTransactionSchema.parse({ ...expense, amount: 5, note: "x".repeat(501) }))).toBe(
+      "budget.transaction.invalidNote",
+    );
+    expect(createTransactionSchema.parse({ ...expense, amount: 5, note: "x".repeat(500) }).note).toHaveLength(500);
+  });
+
+  it("rejects an account name of only spaces, and a name that is not text", () => {
+    expect(() => createAccountSchema.parse({ name: "   " })).toThrow("budget.account.nameRequired");
+    expect(() => createAccountSchema.parse({ name: { a: 1 } })).toThrow("budget.account.nameRequired");
+    expect(() => updateAccountSchema.parse({ id: "a", name: null })).toThrow("budget.account.nameRequired");
+    expect(() => createAccountSchema.parse({ name: "x".repeat(101) })).toThrow("budget.account.nameRequired");
+    expect(createAccountSchema.parse({ name: "  Ví  " }).name).toBe("Ví");
+  });
+
+  it("only accepts #RRGGBB colours, since the UI builds CSS from them", () => {
+    expect(createAccountSchema.parse({ name: "Ví", color: "#A172FD" }).color).toBe("#A172FD");
+    expect(() => createAccountSchema.parse({ name: "Ví", color: "red" })).toThrow("budget.invalidColor");
+    expect(() => createAccountSchema.parse({ name: "Ví", color: "#fff" })).toThrow("budget.invalidColor");
+    expect(() => createAccountSchema.parse({ name: "Ví", color: "url(javascript:alert(1))" })).toThrow("budget.invalidColor");
+    expect(() => createCategorySchema.parse({ name: "Ăn", type: "EXPENSE", color: "oops" })).toThrow("budget.invalidColor");
+    expect(() => updateCategorySchema.parse({ id: "c", name: "Ăn", color: "oops" })).toThrow("budget.invalidColor");
+    // Omitted is fine: it falls back to the default or keeps the current colour.
+    expect(updateCategorySchema.parse({ id: "c", name: "Ăn" }).color).toBeUndefined();
+  });
+
+  it("limits account balances to a plausible whole amount", () => {
+    expect(createAccountSchema.parse({ name: "Ví", balance: 5_000_000 }).balance).toBe(5_000_000);
+    expect(createAccountSchema.parse({ name: "Ví", balance: -200_000 }).balance).toBe(-200_000);
+    expect(() => createAccountSchema.parse({ name: "Ví", balance: 1e300 })).toThrow("budget.account.invalidBalance");
+    expect(() => createAccountSchema.parse({ name: "Ví", balance: 10.5 })).toThrow("budget.account.invalidBalance");
+    expect(() => updateAccountSchema.parse({ id: "a", balance: 1e300 })).toThrow("budget.account.invalidBalance");
+  });
+
+  it("budget goals are whole, non-negative amounts", () => {
+    const goal = { categoryId: "c", year: 2026, month: 3 };
+    expect(upsertGoalSchema.parse({ ...goal, amount: 2_000_000 }).amount).toBe(2_000_000);
+    expect(upsertGoalSchema.parse({ ...goal, amount: 0 }).amount).toBe(0);
+    expect(() => upsertGoalSchema.parse({ ...goal, amount: -5 })).toThrow("budget.transaction.invalidAmount");
+    expect(() => upsertGoalSchema.parse({ ...goal, amount: 1e300 })).toThrow("budget.transaction.invalidAmount");
+    expect(() => upsertGoalSchema.parse({ ...goal, amount: 1.5 })).toThrow("budget.transaction.invalidAmount");
   });
 });

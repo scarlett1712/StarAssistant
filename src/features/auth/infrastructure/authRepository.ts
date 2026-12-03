@@ -1,5 +1,14 @@
 import { db } from "@/shared/infrastructure/db";
 
+/** A stored reset code after one guess was spent against it. */
+export interface ConsumedOtp {
+  identifier: string;
+  token: string;
+  /** Failed guesses so far, including the one just spent. */
+  attempts: number;
+  expires: Date;
+}
+
 export const authRepository = {
   findUserById(id: string) {
     return db.user.findUnique({ where: { id } });
@@ -44,13 +53,28 @@ export const authRepository = {
     await db.verificationToken.deleteMany({ where: { identifier: email } });
   },
 
-  /** Increment the failed-attempt count and return the updated value. */
-  async incrementOtpAttempts(email: string, token: string): Promise<number> {
-    const updated = await db.verificationToken.update({
-      where: { identifier_token: { identifier: email, token } },
-      data: { attempts: { increment: 1 } },
-    });
-    return updated.attempts;
+  /**
+   * Spend one guess against the newest code for this email, in a single atomic statement, and return that code.
+   *
+   * Reading the attempt count, comparing and only then incrementing lets parallel requests all read the same count and
+   * all get a guess, so the limit of 5 could be exceeded many times over. Here the database increments the counter and
+   * refuses once it has reached `maxAttempts`: of any number of simultaneous requests, at most `maxAttempts` receive
+   * a row back. Returns null when the code is missing or the limit has already been used up.
+   *
+   * `attempts` in the returned row is the count including this guess.
+   */
+  async consumeOtpAttempt(email: string, maxAttempts: number): Promise<ConsumedOtp | null> {
+    const rows = await db.$queryRaw<ConsumedOtp[]>`
+      UPDATE "VerificationToken"
+      SET "attempts" = "attempts" + 1
+      WHERE "identifier" = ${email}
+        AND "token" = (
+          SELECT "token" FROM "VerificationToken" WHERE "identifier" = ${email} ORDER BY "expires" DESC LIMIT 1
+        )
+        AND "attempts" < ${maxAttempts}
+      RETURNING "identifier", "token", "attempts", "expires"
+    `;
+    return rows[0] ?? null;
   },
 
   /** Set the new password, revoke existing sessions and invalidate the used OTP in one transaction. */

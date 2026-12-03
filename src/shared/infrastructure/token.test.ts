@@ -49,6 +49,65 @@ describe("token.ts - Mobile JWT authentication", () => {
   it("refuses to sign without a configured secret", () => {
     vi.stubEnv("NEXTAUTH_SECRET", "");
     vi.stubEnv("AUTH_SECRET", "");
+    vi.stubEnv("MOBILE_TOKEN_SECRET", "");
     expect(() => signMobileToken("u1")).toThrow(/NEXTAUTH_SECRET/);
+  });
+
+  it("expires after 7 days, not 30", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-03T00:00:00Z"));
+      const token = signMobileToken("u1");
+
+      vi.setSystemTime(new Date("2026-12-09T23:00:00Z"));
+      expect(verifyMobileToken(token)).not.toBeNull();
+
+      vi.setSystemTime(new Date("2026-12-10T00:00:01Z"));
+      expect(verifyMobileToken(token)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names an issuer and audience", () => {
+    const payload = JSON.parse(Buffer.from(signMobileToken("u1").split(".")[1], "base64url").toString());
+    expect(payload).toMatchObject({ iss: "little-star", aud: "little-star-mobile", sub: "u1" });
+  });
+
+  it("refuses a token made for another audience or issuer even when correctly signed", () => {
+    const header = b64({ alg: "HS256", typ: "JWT" });
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    for (const claims of [
+      { sub: "u1", exp, aud: "some-other-service" },
+      { sub: "u1", exp, iss: "someone-else" },
+    ]) {
+      const payload = b64(claims);
+      expect(verifyMobileToken(`${header}.${payload}.${hmac(`${header}.${payload}`)}`)).toBeNull();
+    }
+  });
+
+  it("still accepts a token from before iss and aud existed", () => {
+    const header = b64({ alg: "HS256", typ: "JWT" });
+    const payload = b64({ sub: "u1", tv: 2, exp: Math.floor(Date.now() / 1000) + 60 });
+    expect(verifyMobileToken(`${header}.${payload}.${hmac(`${header}.${payload}`)}`)).toEqual({ userId: "u1", tokenVersion: 2 });
+  });
+
+  describe("MOBILE_TOKEN_SECRET", () => {
+    it("is used instead of the NextAuth secret when set, so a NextAuth-secret signature no longer works", () => {
+      vi.stubEnv("MOBILE_TOKEN_SECRET", "a-separate-mobile-secret");
+      const token = signMobileToken("u1");
+      expect(verifyMobileToken(token)).toEqual({ userId: "u1", tokenVersion: 0 });
+
+      const [header, payload] = token.split(".");
+      const withNextAuthSecret = crypto.createHmac("sha256", "test-secret").update(`${header}.${payload}`).digest("base64url");
+      expect(verifyMobileToken(`${header}.${payload}.${withNextAuthSecret}`)).toBeNull();
+    });
+
+    it("falls back to the NextAuth secret when unset, so tokens already issued keep working", () => {
+      vi.stubEnv("MOBILE_TOKEN_SECRET", "");
+      const header = b64({ alg: "HS256", typ: "JWT" });
+      const payload = b64({ sub: "u1", exp: Math.floor(Date.now() / 1000) + 60 });
+      expect(verifyMobileToken(`${header}.${payload}.${hmac(`${header}.${payload}`)}`)).toEqual({ userId: "u1", tokenVersion: 0 });
+    });
   });
 });

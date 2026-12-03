@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 import { HttpError, badRequest, notFound } from "@/shared/application/errors";
 import type { ApiMessageKey } from "@/shared/i18n/apiTranslator";
 import { apiErrorResponse, translateApiMessage } from "./apiError";
-import { applyRateLimit, rateLimitResponse } from "./rateLimit";
+import { applyRateLimit, applyUserRateLimit, rateLimitResponse } from "./rateLimit";
 import { requireUserId } from "./requireUser";
 
 export { HttpError, badRequest, notFound };
@@ -12,7 +12,7 @@ type Handler = (req: NextRequest) => Promise<unknown> | unknown;
 type AuthedHandler = (req: NextRequest, userId: string) => Promise<unknown> | unknown;
 
 export interface RateLimitOption {
-  /** IP-based counter key prefix, such as "search". */
+  /** Counter key prefix, such as "search". */
   keyPrefix: string;
   limit: number;
   windowMs: number;
@@ -21,14 +21,26 @@ export interface RateLimitOption {
 interface HandlerOptions {
   /** Error code for unexpected failures (HTTP 500). */
   errorCode?: ApiMessageKey;
-  /** Apply the IP request limit before authentication. */
+  /** Apply the request limit per client address, before authentication. */
   rateLimit?: RateLimitOption;
+  /**
+   * Apply a request limit per signed-in user, after authentication (withUser only). Use it for expensive work such as
+   * LLM calls: an address limit alone lets one account spread requests over many addresses.
+   */
+  userRateLimit?: RateLimitOption;
 }
 
-/** Return a 429 response when the IP exceeds the limit, otherwise null. */
-function checkRateLimit(req: NextRequest, option?: RateLimitOption): Response | null {
+/** Return a 429 response when the client address exceeds the limit, otherwise null. */
+async function checkRateLimit(req: NextRequest, option?: RateLimitOption): Promise<Response | null> {
   if (!option) return null;
-  const result = applyRateLimit(req, option);
+  const result = await applyRateLimit(req, option);
+  return result.success ? null : rateLimitResponse(result.reset);
+}
+
+/** Return a 429 response when the user exceeds the limit, otherwise null. */
+async function checkUserRateLimit(userId: string, option?: RateLimitOption): Promise<Response | null> {
+  if (!option) return null;
+  const result = await applyUserRateLimit(userId, option);
   return result.success ? null : rateLimitResponse(result.reset);
 }
 
@@ -37,7 +49,7 @@ const DEFAULT_ERROR_CODE: ApiMessageKey = "common.serverError";
 /** Wrap a public route handler, serializing results as JSON and errors as { error, code }. */
 export function withErrorHandling(handler: Handler, options: HandlerOptions = {}) {
   return async (req: NextRequest): Promise<Response> => {
-    const limited = checkRateLimit(req, options.rateLimit);
+    const limited = await checkRateLimit(req, options.rateLimit);
     if (limited) return limited;
     try {
       return toResponse(await handler(req));
@@ -50,10 +62,12 @@ export function withErrorHandling(handler: Handler, options: HandlerOptions = {}
 /** Like withErrorHandling, with authentication through a web session or a mobile bearer token. */
 export function withUser(handler: AuthedHandler, options: HandlerOptions = {}) {
   return async (req: NextRequest): Promise<Response> => {
-    const limited = checkRateLimit(req, options.rateLimit);
+    const limited = await checkRateLimit(req, options.rateLimit);
     if (limited) return limited;
     const auth = await requireUserId(req);
     if (auth.response) return auth.response;
+    const userLimited = await checkUserRateLimit(auth.userId, options.userRateLimit);
+    if (userLimited) return userLimited;
     try {
       return toResponse(await handler(req, auth.userId));
     } catch (error) {

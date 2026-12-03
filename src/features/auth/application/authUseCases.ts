@@ -6,11 +6,13 @@ import {
   checkOtp,
   generateOtp,
   isWithinResendCooldown,
+  MAX_OTP_ATTEMPTS,
   normalizeEmail,
   OTP_TTL_MS,
   otpExpiry,
   remainingOtpAttempts,
 } from "../domain/otp";
+import { passwordHasher as hasher } from "../infrastructure/passwordHasher";
 import { getApiTranslator } from "@/shared/i18n/apiTranslator";
 import { authRepository } from "../infrastructure/authRepository";
 import { passwordHasher } from "../infrastructure/passwordHasher";
@@ -24,6 +26,8 @@ import type {
 
 export async function registerUser(input: RegisterInput) {
   const email = normalizeEmail(input.email);
+  // Check first: hashing at cost 12 is the expensive part, and a taken address should not spend it.
+  if (await authRepository.findUserByEmail(email)) throw new HttpError(409, "auth.register.emailTaken");
   const passwordHash = await passwordHasher.hash(input.password);
 
   try {
@@ -43,61 +47,76 @@ export async function registerUser(input: RegisterInput) {
 }
 
 /**
- * Send a password-reset OTP. Unknown email addresses receive the same success response
- * without generating a code or sending email.
+ * Send a password-reset OTP.
+ *
+ * Every address gets the same answer, so the response cannot be used to find out which emails are registered:
+ * the same message, and the same 60 second cooldown whether or not the account exists. The cooldown is enforced
+ * from the rate limiter in the caller, which counts by email, not from the stored code that only real accounts have.
  */
 export async function requestPasswordReset(input: ForgotPasswordInput, now = new Date()) {
   const email = normalizeEmail(input.email);
+  const sentIfExists = {
+    ok: true,
+    message: getApiTranslator()("auth.forgotPassword.sentIfExists"),
+  };
 
   // Allow at most one code per email address every 60 seconds.
   const latest = await authRepository.findLatestOtp(email);
   if (latest && isWithinResendCooldown(latest, now)) {
-    throw new HttpError(429, "auth.forgotPassword.resendCooldown");
+    // Answer like any other request instead of a distinct "wait" error: only an account that exists has a stored
+    // code, so a 429 here would confirm that the address is registered.
+    return sentIfExists;
   }
 
   const user = await authRepository.findUserByEmail(email);
-  if (!user) {
-    return {
-      ok: true,
-      message: getApiTranslator()("auth.forgotPassword.sentIfExists"),
-    };
-  }
+  if (!user) return sentIfExists;
 
   // Use cryptographically secure randomness. An attacker who requests codes could predict Math.random output.
   const otp = generateOtp(secureRandom);
   await authRepository.replaceOtp(email, otp, otpExpiry(now));
-  const emailRes = await sendOtpEmail({ to: email, otp, name: user.name, ttlMinutes: OTP_TTL_MS / 60_000 });
+  // Do not wait for delivery. Sending takes noticeably longer than the unknown-address path above, and that
+  // difference in response time would again reveal which addresses exist.
+  const delivery = sendOtpEmail({ to: email, otp, name: user.name, ttlMinutes: OTP_TTL_MS / 60_000 }).catch((error) => {
+    console.error("Failed to send the password reset email:", error);
+    return null;
+  });
 
-  return {
-    ok: true,
-    message: getApiTranslator()("auth.forgotPassword.sent"),
-    // Expose the code only during local development without SMTP.
-    devOtp: process.env.NODE_ENV !== "production" && emailRes.simulated ? otp : undefined,
-  };
+  if (process.env.NODE_ENV !== "production") {
+    // Local development without SMTP: wait, so the simulated code can be shown on screen.
+    const emailRes = await delivery;
+    return { ...sentIfExists, devOtp: emailRes?.simulated ? otp : undefined };
+  }
+  return sentIfExists;
 }
 
 export async function resetPassword(input: ResetPasswordInput, now = new Date()) {
   const email = normalizeEmail(input.email);
   const otp = input.otp.trim();
 
-  const stored = await authRepository.findLatestOtp(email);
+  // Spend a guess first, atomically, and only then compare. Counting after comparing lets parallel requests each see
+  // zero failures and all get their guess. A null result means there is no code, or its guesses are used up.
+  const stored = await authRepository.consumeOtpAttempt(email, MAX_OTP_ATTEMPTS);
   if (!stored) {
-    throw badRequest("auth.resetPassword.requestNotFound");
+    const latest = await authRepository.findLatestOtp(email);
+    if (latest) {
+      // Out of guesses: invalidate the code so it cannot be tried again.
+      await authRepository.deleteOtps(email);
+      throw new HttpError(429, "auth.resetPassword.otpLocked");
+    }
+    // The same response as a wrong code, so nobody can tell an address with no pending reset from one with.
+    throw badRequest("auth.resetPassword.otpMismatch", { remaining: 0 });
   }
 
-  switch (checkOtp(stored, otp, now)) {
+  // `attempts` already includes this guess. checkOtp's "locked" test is for stored values from before the guess.
+  switch (checkOtp({ ...stored, attempts: stored.attempts - 1 }, otp, now)) {
     case "expired":
       await authRepository.deleteOtps(email);
       throw badRequest("auth.resetPassword.otpExpired");
     case "locked":
-      // Invalidate the code immediately to limit guessing attempts.
       await authRepository.deleteOtps(email);
-      throw new HttpError(
-        429,
-        "auth.resetPassword.otpLocked",
-      );
+      throw new HttpError(429, "auth.resetPassword.otpLocked");
     case "mismatch": {
-      const remaining = remainingOtpAttempts(await authRepository.incrementOtpAttempts(email, stored.token));
+      const remaining = remainingOtpAttempts(stored.attempts);
       if (remaining <= 0) {
         await authRepository.deleteOtps(email);
         throw new HttpError(429, "auth.resetPassword.otpAttemptsExceeded");
@@ -138,7 +157,9 @@ export async function changePassword(userId: string, input: ChangePasswordInput)
 
 export async function mobileLogin(input: MobileLoginInput) {
   const user = await authRepository.findUserWithProfileByEmail(normalizeEmail(input.email));
-  if (!user || !user.passwordHash || !(await passwordHasher.verify(input.password, user.passwordHash))) {
+  // Always run one bcrypt comparison, so an unknown email takes as long as a wrong password.
+  const passwordMatches = await hasher.verify(input.password, user?.passwordHash ?? TIMING_DECOY_HASH);
+  if (!user || !user.passwordHash || !passwordMatches) {
     throw new HttpError(401, "auth.mobileLogin.invalidCredentials");
   }
 
@@ -147,6 +168,12 @@ export async function mobileLogin(input: MobileLoginInput) {
     user: { id: user.id, email: user.email, name: user.name, profile: user.profile },
   };
 }
+
+/**
+ * A valid bcrypt hash (cost 12) of a random value nobody knows, compared against when the account does not exist.
+ * Same value as the web sign-in in shared/infrastructure/auth.ts.
+ */
+const TIMING_DECOY_HASH = "$2b$12$.id0HeYcDsHbWtlhi5OHUedr2oo2V6ZjjuESRDHG3esqc0We8MmZK";
 
 /** A uniform CSPRNG value in [0, 1) with sufficient precision for all 900,000 possible OTPs. */
 function secureRandom(): number {

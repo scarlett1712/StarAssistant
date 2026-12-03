@@ -398,3 +398,12 @@ model UserSettings {
   updatedAt            DateTime @updatedAt
   user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
+
+/// Fixed-window request counters shared by every server instance. See shared/infrastructure/rateLimiter.ts.
+model RateLimit {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+
+  @@index([windowStart])
+}

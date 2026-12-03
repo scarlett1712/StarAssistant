@@ -24,9 +24,12 @@ export const deleteSessionsSchema = z
 const MISSING_SESSION_OR_TITLE = messageKey("chat.missingSessionIdOrTitle");
 
 /** POST /api/chat starts a session for reset or newSession requests and otherwise sends a message. */
+/** Only a real true counts. Boolean("false") is true, so a client sending the string "false" used to trigger a reset. */
+const strictFlag = z.unknown().transform((v) => v === true);
+
 export const chatPostSchema = z.object({
-  reset: z.unknown().transform(Boolean).optional(),
-  newSession: z.unknown().transform(Boolean).optional(),
+  reset: strictFlag.optional(),
+  newSession: strictFlag.optional(),
   // Preserve the previous String(content ?? "") coercion.
   content: z
     .unknown()

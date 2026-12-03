@@ -1,12 +1,13 @@
 import { signOut } from "next-auth/react";
 import { useEffect } from "react";
-import { clearCache } from "@/shared/client/cacheSync";
+import { cleanUpBeforeSignOut } from "@/shared/client/signOutCleanup";
 import { API_ROUTES, ROUTES, withQuery } from "@/shared/config/routes";
 
 export function useSessionGuard() {
-  const handleSignOut = (callbackUrl: string = ROUTES.login) => {
-    clearCache();
-    signOut({ callbackUrl });
+  const handleSignOut = async (callbackUrl: string = ROUTES.login) => {
+    // Runs before signOut: removing the push subscription needs the session that signOut is about to end.
+    await cleanUpBeforeSignOut();
+    await signOut({ callbackUrl });
   };
 
   // Automatically check session validity on focus / tab switch
@@ -19,7 +20,7 @@ export function useSessionGuard() {
           const sess = await res.json();
           // If empty object or no user id returned, session has been revoked!
           if (!sess || !sess.user?.id) {
-            handleSignOut(withQuery(ROUTES.login, { revoked: 1 }));
+            void handleSignOut(withQuery(ROUTES.login, { revoked: 1 }));
           }
         }
       } catch (err) {

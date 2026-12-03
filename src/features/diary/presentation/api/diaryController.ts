@@ -33,12 +33,20 @@ export const putDiaryEntry = withUser(
   { errorCode: "diary.saveFailed" },
 );
 
+/**
+ * Each photo is up to about 1.5 MB stored in the database. Without a limit one account could fill it with repeated
+ * uploads. The minute limit stops bursts, the daily limit stops slow filling.
+ */
 export const postDiaryPhoto = withUser(
   async (req: NextRequest, userId) => {
     const input = createDiaryPhotoSchema.parse(await readJson(req));
     return createDiaryPhoto(userId, input);
   },
-  { errorCode: "diary.saveFailed" },
+  {
+    errorCode: "diary.saveFailed",
+    rateLimit: { keyPrefix: "diary-photo", limit: 20, windowMs: 60_000 },
+    userRateLimit: { keyPrefix: "diary-photo-day", limit: 60, windowMs: 24 * 60 * 60_000 },
+  },
 );
 
 export const patchDiaryPhoto = withUser(

@@ -1,5 +1,16 @@
-import { describe, expect, it, beforeEach } from "vitest";
-import { InMemoryRateLimiter, rateLimitResponse, applyRateLimit } from "./rateLimit";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/shared/infrastructure/sharedRateLimiter", () => ({
+  checkSharedRateLimit: vi.fn(async (_key: string, config: { maxRequests: number }) => ({
+    success: true,
+    limit: config.maxRequests,
+    remaining: config.maxRequests - 1,
+    reset: 60,
+  })),
+}));
+
+import { checkSharedRateLimit } from "@/shared/infrastructure/sharedRateLimiter";
+import { InMemoryRateLimiter, applyRateLimit, applyUserRateLimit, clientIp, rateLimitResponse } from "./rateLimit";
 
 describe("InMemoryRateLimiter", () => {
   let limiter: InMemoryRateLimiter;
@@ -70,14 +81,52 @@ describe("rateLimitResponse", () => {
   });
 });
 
-describe("applyRateLimit helper", () => {
-  it("extracts IP and correctly checks rate limit", () => {
-    const fakeReq = new Request("http://localhost:3000/api/test", {
-      headers: { "x-forwarded-for": "192.168.1.100" },
-    });
+describe("clientIp", () => {
+  const request = (headers: Record<string, string>) => new Request("http://localhost/api/test", { headers });
 
-    const result = applyRateLimit(fakeReq, { keyPrefix: "test-ip", limit: 5 });
+  it("prefers the address the hosting platform sets over anything the client can send", () => {
+    expect(clientIp(request({ "x-vercel-forwarded-for": "203.0.113.7", "x-forwarded-for": "1.1.1.1, 2.2.2.2" }))).toBe("203.0.113.7");
+    expect(clientIp(request({ "x-real-ip": "198.51.100.4", "x-forwarded-for": "9.9.9.9" }))).toBe("198.51.100.4");
+  });
+
+  it("ignores the client-controlled first entry of x-forwarded-for and uses the one the proxy appended", () => {
+    // A client sends "spoofed"; the nearest proxy appends the real address at the end.
+    expect(clientIp(request({ "x-forwarded-for": "spoofed-by-client, 203.0.113.9" }))).toBe("203.0.113.9");
+    expect(clientIp(request({ "x-forwarded-for": "203.0.113.9" }))).toBe("203.0.113.9");
+  });
+
+  it("falls back to a shared bucket when no address is available", () => {
+    expect(clientIp(request({}))).toBe("anonymous");
+  });
+});
+
+describe("applyRateLimit helpers", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("counts by prefix and client address in the shared store", async () => {
+    const req = new Request("http://localhost:3000/api/test", { headers: { "x-real-ip": "192.168.1.100" } });
+
+    const result = await applyRateLimit(req, { keyPrefix: "test-ip", limit: 5 });
+
     expect(result.success).toBe(true);
     expect(result.limit).toBe(5);
+    expect(checkSharedRateLimit).toHaveBeenCalledWith("test-ip:192.168.1.100", { maxRequests: 5, windowMs: 60_000 });
+  });
+
+  it("changing x-forwarded-for does not create a new bucket when the platform address is the same", async () => {
+    const a = new Request("http://localhost/api", { headers: { "x-real-ip": "10.0.0.1", "x-forwarded-for": "a" } });
+    const b = new Request("http://localhost/api", { headers: { "x-real-ip": "10.0.0.1", "x-forwarded-for": "b" } });
+
+    await applyRateLimit(a, { keyPrefix: "chat" });
+    await applyRateLimit(b, { keyPrefix: "chat" });
+
+    const keys = vi.mocked(checkSharedRateLimit).mock.calls.map(([key]) => key);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it("counts a signed-in user in their own bucket, independent of address", async () => {
+    await applyUserRateLimit("user-1", { keyPrefix: "chat", limit: 30, windowMs: 3_600_000 });
+
+    expect(checkSharedRateLimit).toHaveBeenCalledWith("chat:user:user-1", { maxRequests: 30, windowMs: 3_600_000 });
   });
 });

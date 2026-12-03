@@ -10,7 +10,7 @@ vi.mock("../infrastructure/authRepository", () => ({
     findLatestOtp: vi.fn(),
     replaceOtp: vi.fn(),
     deleteOtps: vi.fn(),
-    incrementOtpAttempts: vi.fn(),
+    consumeOtpAttempt: vi.fn(),
     resetPasswordByEmail: vi.fn(),
   },
 }));
@@ -58,6 +58,13 @@ async function expectHttpError(
 beforeEach(() => vi.clearAllMocks());
 
 describe("registerUser", () => {
+  it("rejects a taken email before spending time hashing the password", async () => {
+    vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(user);
+    await expectHttpError(registerUser({ email: "a@b.com", password: "12345678" }), 409, "auth.register.emailTaken");
+    expect(passwordHasher.hash).not.toHaveBeenCalled();
+    expect(authRepository.createUser).not.toHaveBeenCalled();
+  });
+
   it("stores the normalized email, bcrypt hash and trimmed name", async () => {
     await expect(registerUser({ email: " A@B.com ", password: "12345678", name: "  " })).resolves.toEqual({
       ok: true,
@@ -95,10 +102,20 @@ describe("requestPasswordReset", () => {
     expect(sendOtpEmail).not.toHaveBeenCalled();
   });
 
-  it("rejects a new request within 60 seconds of the previous one", async () => {
+  it("answers a request inside the cooldown exactly like an unknown email, so it cannot reveal the account", async () => {
+    const unknown = await (async () => {
+      vi.mocked(authRepository.findLatestOtp).mockResolvedValue(null);
+      vi.mocked(authRepository.findUserByEmail).mockResolvedValue(null);
+      return requestPasswordReset({ email: "nobody@b.com" }, NOW);
+    })();
+
     vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp({ expires: otpExpiry(new Date(NOW.getTime() - 30_000)) }));
-    await expectHttpError(requestPasswordReset({ email: "a@b.com" }, NOW), 429);
-    expect(authRepository.findUserByEmail).not.toHaveBeenCalled();
+    const duringCooldown = await requestPasswordReset({ email: "a@b.com" }, NOW);
+
+    expect(duringCooldown).toEqual(unknown);
+    // No second code is issued during the cooldown.
+    expect(authRepository.replaceOtp).not.toHaveBeenCalled();
+    expect(sendOtpEmail).not.toHaveBeenCalled();
   });
 
   it("replaces the OTP with a 15 minute expiry and emails it", async () => {
@@ -113,63 +130,149 @@ describe("requestPasswordReset", () => {
     expect(code).toMatch(/^\d{6}$/);
     expect(expires).toEqual(otpExpiry(NOW));
     expect(sendOtpEmail).toHaveBeenCalledWith({ to: "a@b.com", otp: code, name: "An", ttlMinutes: 15 });
-    expect(result.devOtp).toBeUndefined();
+    expect("devOtp" in result ? result.devOtp : undefined).toBeUndefined();
+  });
+
+  it("returns the same message for an existing and an unknown account", async () => {
+    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(null);
+    vi.mocked(sendOtpEmail).mockResolvedValue({ success: true, simulated: false });
+
+    vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(user);
+    const existing = await requestPasswordReset({ email: "a@b.com" }, NOW);
+    vi.mocked(authRepository.findUserByEmail).mockResolvedValueOnce(null);
+    const unknown = await requestPasswordReset({ email: "nobody@b.com" }, NOW);
+
+    expect(existing.message).toBe(unknown.message);
+  });
+
+  it("does not make the response wait for the email to be delivered", async () => {
+    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(null);
+    vi.mocked(authRepository.findUserByEmail).mockResolvedValue(user);
+    let delivered = false;
+    vi.mocked(sendOtpEmail).mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => ((delivered = true), resolve({ success: true, simulated: false })), 50)),
+    );
+    const previousEnv = process.env.NODE_ENV;
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      await requestPasswordReset({ email: "a@b.com" }, NOW);
+      expect(delivered).toBe(false);
+    } finally {
+      vi.stubEnv("NODE_ENV", previousEnv ?? "test");
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+  });
+
+  it("logs a delivery failure instead of failing the request", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(null);
+    vi.mocked(authRepository.findUserByEmail).mockResolvedValue(user);
+    vi.mocked(sendOtpEmail).mockRejectedValue(new Error("smtp down"));
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      await expect(requestPasswordReset({ email: "a@b.com" }, NOW)).resolves.toMatchObject({ ok: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(log).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
 describe("resetPassword", () => {
   const input = { email: "a@b.com", otp: "123456", newPassword: "newpass123" };
+  /** The row consumeOtpAttempt returns: attempts already includes the guess just spent. */
+  const spent = (attempts: number, overrides: Partial<Otp> = {}) => otp({ attempts, ...overrides });
 
   it("fails when there is no pending OTP", async () => {
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(null);
     vi.mocked(authRepository.findLatestOtp).mockResolvedValue(null);
-    await expectHttpError(resetPassword(input, NOW), 400);
+    await expectHttpError(resetPassword(input, NOW), 400, "auth.resetPassword.otpMismatch");
+    expect(authRepository.resetPasswordByEmail).not.toHaveBeenCalled();
+  });
+
+  it("spends a guess before comparing, so parallel requests cannot all read zero attempts", async () => {
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(1));
+    vi.mocked(authRepository.findUserByEmail).mockResolvedValue(user);
+
+    await resetPassword(input, NOW);
+
+    expect(authRepository.consumeOtpAttempt).toHaveBeenCalledWith("a@b.com", 5);
   });
 
   it("deletes an expired OTP", async () => {
-    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp({ expires: new Date(NOW.getTime() - 1) }));
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(1, { expires: new Date(NOW.getTime() - 1) }));
     await expectHttpError(resetPassword(input, NOW), 400);
     expect(authRepository.deleteOtps).toHaveBeenCalledWith("a@b.com");
     expect(authRepository.resetPasswordByEmail).not.toHaveBeenCalled();
   });
 
-  it("deletes a locked OTP even when the code is right", async () => {
+  it("locks and deletes the code once its guesses are used up, even when the code is right", async () => {
+    // No row came back: the limit was already reached. A code still exists.
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(null);
     vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp({ attempts: 5 }));
-    await expectHttpError(resetPassword(input, NOW), 429);
+
+    await expectHttpError(resetPassword(input, NOW), 429, "auth.resetPassword.otpLocked");
+
     expect(authRepository.deleteOtps).toHaveBeenCalledWith("a@b.com");
     expect(authRepository.resetPasswordByEmail).not.toHaveBeenCalled();
   });
 
-  it("counts a wrong code and reports remaining attempts", async () => {
-    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp({ attempts: 1 }));
-    vi.mocked(authRepository.incrementOtpAttempts).mockResolvedValue(2);
+  it("counts a wrong code and reports the remaining attempts", async () => {
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(2));
     await expectHttpError(
       resetPassword({ ...input, otp: "000000" }, NOW),
       400,
       "auth.resetPassword.otpMismatch",
       { remaining: 3 },
     );
-    expect(authRepository.incrementOtpAttempts).toHaveBeenCalledWith("a@b.com", "123456");
     expect(authRepository.deleteOtps).not.toHaveBeenCalled();
   });
 
   it("destroys the OTP on the fifth wrong code", async () => {
-    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp({ attempts: 4 }));
-    vi.mocked(authRepository.incrementOtpAttempts).mockResolvedValue(5);
-    await expectHttpError(resetPassword({ ...input, otp: "000000" }, NOW), 429);
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(5));
+    await expectHttpError(resetPassword({ ...input, otp: "000000" }, NOW), 429, "auth.resetPassword.otpAttemptsExceeded");
     expect(authRepository.deleteOtps).toHaveBeenCalledWith("a@b.com");
   });
 
+  it("still accepts the right code on the very last allowed guess", async () => {
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(5));
+    vi.mocked(authRepository.findUserByEmail).mockResolvedValue(user);
+
+    await expect(resetPassword(input, NOW)).resolves.toMatchObject({ ok: true });
+  });
+
   it("returns 404 when the account vanished", async () => {
-    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp());
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(1));
     vi.mocked(authRepository.findUserByEmail).mockResolvedValue(null);
     await expectHttpError(resetPassword(input, NOW), 404, "auth.resetPassword.accountNotFound");
   });
 
   it("hashes and stores the new password for a valid code", async () => {
-    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp());
+    vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(1));
     vi.mocked(authRepository.findUserByEmail).mockResolvedValue(user);
     await expect(resetPassword({ ...input, otp: " 123456" }, NOW)).resolves.toMatchObject({ ok: true });
     expect(authRepository.resetPasswordByEmail).toHaveBeenCalledWith("a@b.com", "hashed:newpass123");
+  });
+
+  it("lets at most five of many simultaneous guesses through the counter", async () => {
+    // Model the database: a shared counter that only hands out a row while it is below the limit.
+    let attempts = 0;
+    vi.mocked(authRepository.consumeOtpAttempt).mockImplementation(async (_email, max) => {
+      if (attempts >= max) return null;
+      attempts += 1;
+      return spent(attempts);
+    });
+    vi.mocked(authRepository.findLatestOtp).mockResolvedValue(otp({ attempts: 5 }));
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 200 }, (_, i) => resetPassword({ ...input, otp: String(100000 + i) }, NOW)),
+    );
+
+    // Only five guesses were ever compared with the code, no matter how many requests arrived at once.
+    expect(vi.mocked(authRepository.consumeOtpAttempt).mock.calls).toHaveLength(200);
+    expect(attempts).toBe(5);
+    expect(results.every((r) => r.status === "rejected")).toBe(true);
   });
 });
 
@@ -201,6 +304,17 @@ describe("mobileLogin", () => {
   it("returns 401 for an unknown email", async () => {
     vi.mocked(authRepository.findUserWithProfileByEmail).mockResolvedValue(null);
     await expectHttpError(mobileLogin({ email: "x@b.com", password: "p" }), 401);
+  });
+
+  it("still runs a password comparison for an unknown email, so it is not faster than a wrong password", async () => {
+    vi.mocked(authRepository.findUserWithProfileByEmail).mockResolvedValue(null);
+    vi.mocked(passwordHasher.verify).mockResolvedValue(false);
+
+    await expectHttpError(mobileLogin({ email: "x@b.com", password: "p" }), 401);
+
+    expect(passwordHasher.verify).toHaveBeenCalledTimes(1);
+    // The comparison used a real bcrypt hash as the decoy, not the user's (missing) hash.
+    expect(vi.mocked(passwordHasher.verify).mock.calls[0][1]).toMatch(/^\$2[aby]\$12\$/);
   });
 
   it("returns 401 for a wrong password", async () => {

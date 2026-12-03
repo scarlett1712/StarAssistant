@@ -80,6 +80,41 @@ describe("updateProfileSchema", () => {
       heightCm: null,
       age: null,
     });
-    expect(updateProfileSchema.parse({ name: null, image: "data:x" })).toEqual({ name: "null", image: "data:x" });
+  });
+
+  const jpeg = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]).toString("base64")}`;
+
+  it("keeps a real avatar and treats an empty one as removing it", () => {
+    expect(updateProfileSchema.parse({ image: jpeg }).image).toBe(jpeg);
+    expect(updateProfileSchema.parse({ image: "" }).image).toBeNull();
+    expect(updateProfileSchema.parse({ image: null }).image).toBeNull();
+    expect(updateProfileSchema.parse({}).image).toBeUndefined();
+  });
+
+  it("rejects an avatar that is not a small image data URL", () => {
+    expect(() => updateProfileSchema.parse({ image: "data:x" })).toThrow("profile.invalidImage");
+    expect(() => updateProfileSchema.parse({ image: "https://attacker.example/x.png" })).toThrow("profile.invalidImage");
+    expect(() => updateProfileSchema.parse({ image: "data:image/svg+xml;base64,PHN2Zz4=" })).toThrow("profile.invalidImage");
+    expect(() => updateProfileSchema.parse({ image: `data:image/jpeg;base64,${"A".repeat(500_000)}` })).toThrow("profile.invalidImage");
+  });
+
+  it("rejects a name that is not text instead of storing the word 'null'", () => {
+    expect(() => updateProfileSchema.parse({ name: null })).toThrow("profile.invalidName");
+    expect(() => updateProfileSchema.parse({ name: { a: 1 } })).toThrow("profile.invalidName");
+    expect(() => updateProfileSchema.parse({ name: "x".repeat(101) })).toThrow("profile.invalidName");
+    expect(updateProfileSchema.parse({ name: "  An  " }).name).toBe("An");
+  });
+
+  it("rejects body measurements outside a plausible range, which would overflow the calorie goal", () => {
+    expect(() => updateProfileSchema.parse({ weightKg: 1e9 })).toThrow("profile.invalidMeasurement");
+    expect(() => updateProfileSchema.parse({ weightKg: 5 })).toThrow("profile.invalidMeasurement");
+    expect(() => updateProfileSchema.parse({ heightCm: 1000 })).toThrow("profile.invalidMeasurement");
+    expect(() => updateProfileSchema.parse({ age: 200 })).toThrow("profile.invalidMeasurement");
+    expect(() => updateProfileSchema.parse({ age: -3 })).toThrow("profile.invalidMeasurement");
+    expect(updateProfileSchema.parse({ weightKg: "65.5", heightCm: 170, age: 30 })).toMatchObject({
+      weightKg: 65.5,
+      heightCm: 170,
+      age: 30,
+    });
   });
 });

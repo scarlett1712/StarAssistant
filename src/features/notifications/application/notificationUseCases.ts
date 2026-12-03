@@ -1,6 +1,7 @@
 import { HttpError, badRequest } from "@/shared/application/errors";
 import { ROUTES } from "@/shared/config/routes";
 import { getApiTranslator } from "@/shared/i18n/apiTranslator";
+import { pruneRateLimits } from "@/shared/infrastructure/sharedRateLimiter";
 import { getVapidPublicKey as readVapidPublicKey, sendPushToUser } from "@/shared/infrastructure/webpush";
 import {
   reminderWindows,
@@ -10,8 +11,12 @@ import {
   waterSlotClocks,
   type DueReminder,
 } from "../domain/dueReminders";
+import { MAX_SUBSCRIPTIONS_PER_USER } from "../domain/pushEndpoint";
 import { notificationRepository } from "../infrastructure/notificationRepository";
 import type { RegisterSubscriptionInput, TestPushInput, UnregisterSubscriptionInput } from "./notificationSchemas";
+
+/** Counters older than this are past every window in use (the longest is a day), so they can be deleted. */
+const RATE_LIMIT_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
 
 /** Keep sent markers for two days, longer than any reminder window, to bound table growth. */
 const SENT_REMINDER_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
@@ -24,14 +29,27 @@ export function getVapidPublicKey() {
 }
 
 export async function registerPushSubscription(userId: string, input: RegisterSubscriptionInput) {
+  // Re-registering a device the user already has is allowed. A new one is refused at the cap rather than silently
+  // dropping another device, so a script cannot register thousands of endpoints for the server to contact.
+  const alreadyRegistered = await notificationRepository.findSubscription(userId, input.endpoint);
+  if (!alreadyRegistered && (await notificationRepository.countSubscriptions(userId)) >= MAX_SUBSCRIPTIONS_PER_USER) {
+    throw badRequest("notifications.tooManyDevices");
+  }
   const sub = await notificationRepository.upsertSubscription(userId, input.endpoint, input.keys);
   return { success: true, subscriptionId: sub.id };
 }
 
 export async function unregisterPushSubscription(userId: string, input: UnregisterSubscriptionInput) {
+  if (input.all) return unregisterAllPushSubscriptions(userId);
   if (input.endpoint) {
     await notificationRepository.deleteSubscription(userId, input.endpoint);
   }
+  return { success: true };
+}
+
+/** Remove every device for the user. Used on sign-out so a shared browser stops receiving their reminders. */
+export async function unregisterAllPushSubscriptions(userId: string) {
+  await notificationRepository.deleteAllSubscriptions(userId);
   return { success: true };
 }
 
@@ -104,6 +122,8 @@ async function deliverReminders(now: Date, userId?: string): Promise<ReminderCou
 export async function runReminderCron(now: Date) {
   const processed = await deliverReminders(now);
   await notificationRepository.pruneSentReminders(new Date(now.getTime() - SENT_REMINDER_RETENTION_MS));
+  // Housekeeping for the shared rate limit counters. A failure here must not fail the reminders that were just sent.
+  await pruneRateLimits(RATE_LIMIT_RETENTION_MS, now).catch((error) => console.error("Failed to prune rate limits:", error));
   return {
     success: true,
     timestamp: now.toISOString(),

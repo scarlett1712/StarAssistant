@@ -14,7 +14,7 @@ export async function GET() {
 
 export const POST = withUser(
   async (req, userId) => registerPushSubscription(userId, registerSubscriptionSchema.parse(await readJson(req))),
-  { errorCode: "common.serverError" },
+  { errorCode: "common.serverError", userRateLimit: { keyPrefix: "push-subscribe", limit: 20, windowMs: 10 * 60_000 } },
 );
 
 export const DELETE = withUser(

@@ -21,6 +21,8 @@ vi.mock("../infrastructure/chatRepository", () => ({
 }));
 vi.mock("../infrastructure/webSearchClient", () => ({ searchWeb: vi.fn() }));
 
+import { createTransaction, findOrCreateAccountByName, findOrCreateCategoryByName } from "@/features/budget/application/budgetUseCases";
+import { createTask } from "@/features/tasks/application/taskUseCases";
 import { createCalendarEvent } from "@/features/calendar/application/calendarUseCases";
 import { createMealEntry, listMealsSince } from "@/features/nutrition/application/mealUseCases";
 import { recalculateProfileGoals } from "@/features/profile/application/profileUseCases";
@@ -61,6 +63,54 @@ describe("executeChatTool argument validation", () => {
   it("drops non-positive profile measurements", async () => {
     await run("update_profile_and_recalculate_goals", { weightKg: -5, heightCm: "abc", age: 30 });
     expect(recalculateProfileGoals).toHaveBeenCalledWith("u1", expect.objectContaining({ weightKg: undefined, heightCm: undefined, age: 30 }));
+  });
+
+  it("drops measurements outside a plausible range, so 1e9 kg cannot reach the calorie goal", async () => {
+    await run("update_profile_and_recalculate_goals", { weightKg: 1e9, heightCm: 5000, age: 400 });
+    expect(recalculateProfileGoals).toHaveBeenCalledWith(
+      "u1",
+      expect.objectContaining({ weightKg: undefined, heightCm: undefined, age: undefined }),
+    );
+
+    await run("update_profile_and_recalculate_goals", { weightKg: 65, heightCm: 170, age: 30 });
+    expect(recalculateProfileGoals).toHaveBeenLastCalledWith("u1", expect.objectContaining({ weightKg: 65, heightCm: 170, age: 30 }));
+  });
+
+  it("rejects an absurd amount of water", async () => {
+    expect(await run("log_water", { amountMl: 1e9 })).toHaveProperty("error");
+    expect(await run("log_water", { amountMl: 250.5 })).toHaveProperty("error");
+    expect(logWater).not.toHaveBeenCalled();
+  });
+
+  it("rejects transaction amounts that are infinite, huge or fractional", async () => {
+    for (const amount of ["Infinity", 1e300, 12.5, -5, 0, "abc"]) {
+      expect(await run("log_transaction", { amount, type: "EXPENSE", fromAccountName: "Ví", categoryName: "Ăn" }), String(amount)).toHaveProperty("error");
+    }
+    expect(createTransaction).not.toHaveBeenCalled();
+    expect(findOrCreateAccountByName).not.toHaveBeenCalled();
+    expect(findOrCreateCategoryByName).not.toHaveBeenCalled();
+  });
+
+  it("add_task keeps the deadline the user gave, reading a time without a zone as Vietnam time", async () => {
+    const result = await run("add_task", { title: "Nộp bài", dueAt: "2026-11-15T09:00:00", description: "Gửi cô" });
+
+    expect(createTask).toHaveBeenCalledWith(
+      "u1",
+      expect.objectContaining({ title: "Nộp bài", description: "Gửi cô", dueAt: new Date("2026-11-15T02:00:00Z") }),
+    );
+    expect(result).toMatchObject({ success: true, hasDeadline: true });
+  });
+
+  it("add_task without a deadline still works and says it has none", async () => {
+    const result = await run("add_task", { title: "Dọn nhà" });
+
+    expect(createTask).toHaveBeenCalledWith("u1", expect.objectContaining({ title: "Dọn nhà" }));
+    expect(result).toMatchObject({ success: true, hasDeadline: false });
+  });
+
+  it("add_task rejects an invalid deadline instead of silently dropping it", async () => {
+    expect(await run("add_task", { title: "Nộp bài", dueAt: "ngày mai" })).toHaveProperty("error");
+    expect(createTask).not.toHaveBeenCalled();
   });
 
   it("caps history ranges and result sizes", async () => {
