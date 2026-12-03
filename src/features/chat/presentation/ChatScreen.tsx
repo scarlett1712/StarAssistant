@@ -1,61 +1,44 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { 
-  MessageSquare, 
-  Plus, 
-  ChevronLeft, 
-  ChevronRight, 
-  Trash2, 
-  Edit2, 
-  Send, 
-  Search, 
-  Sparkles 
-} from "lucide-react";
+import { MessageSquare, Plus, ChevronLeft, ChevronRight, Trash2, Edit2, Send, Search, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { formatDate } from "@/shared/i18n/format";
-import { Button, IconButton, useConfirm, useToast } from "@/shared/ui/components";
-import { apiErrorMessage, apiRequest, isAbortError } from "@/shared/client/api";
-import { useLatestRequest, useLatestToken } from "@/shared/client/hooks";
-import { API_ROUTES, withQuery } from "@/shared/config/routes";
-import { DRAFT_CHAT_SESSION_ID } from "@/shared/config/chat";
-import { ChatBubble, useChatSend, type ChatMessage } from "@/shared/ui/chat";
+import { Button, IconButton } from "@/shared/ui/components";
+import { useLatestToken } from "@/shared/client/hooks";
+import { ChatBubble, useChatSend } from "@/shared/ui/chat";
+import { promoted, type Session } from "./chatSessions";
+import { useChatSessions } from "./useChatSessions";
 
 const SUGGESTION_KEYS = ["water", "pho", "goals", "task"] as const;
-
-type Session = {
-  id: string;
-  title: string;
-  updatedAt: string;
-};
 
 export default function ChatScreen() {
   const t = useTranslations("chat");
   const tc = useTranslations("common");
   const tShell = useTranslations("shell");
-  const confirm = useConfirm();
-  const toast = useToast();
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [currentSession, setCurrentSession] = useState<Session | null>(null);
-  
+
   // UI states (Default collapsed on entry for clean full-screen chat)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
   const [inputMessage, setInputMessage] = useState("");
-  const [loading, setLoading] = useState(false);
-  
-  // Editing states
-  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
-  const [editTitleText, setEditTitleText] = useState("");
-  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
-  const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([]);
-  
+
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // Increment on session changes so late replies from the previous session cannot enter the active thread.
   const viewToken = useLatestToken();
-  const nextLoadSignal = useLatestRequest();
+
+  // The two hooks need each other: sending needs the open session, and loading a session replaces the messages. The
+  // closure below only runs when a session is loaded, by which time useChatSend has returned.
+  const {
+    setSessions, currentSession, setCurrentSession, filteredSessions, searchQuery, setSearchQuery, loading,
+    editingSessionId, editTitleText, setEditTitleText,
+    isMultiSelectMode, selectedSessionIds, areAllSelected,
+    handleNewSession, handleDeleteSession, handleBulkDeleteSessions, startRenameSession, handleSaveTitle,
+    handleSelectSession, toggleMultiSelectMode, setAllSelected,
+  } = useChatSessions({
+    setMessages: (next) => setMessages(next),
+    onViewChange: () => viewToken.next(),
+  });
 
   const { messages, setMessages, sending: typing, send } = useChatSend<Session>({
     sessionId: currentSession?.id,
@@ -63,7 +46,7 @@ export default function ChatScreen() {
     errorMessage: () => t("message.sendError"),
     onSession: (session, isCurrentView) => {
       // Promote the session to the top. Switch the active session only if the user has stayed in the same view.
-      setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
+      setSessions((prev) => promoted(prev, session));
       if (isCurrentView) setCurrentSession(session);
     },
     // Discard the reply from this view if the user switches sessions while waiting.
@@ -73,143 +56,16 @@ export default function ChatScreen() {
     },
   });
 
-  /** Load the session list and messages for targetSessionId or the most recent session. Accept only the latest load. */
-  const loadData = async (targetSessionId?: string) => {
-    viewToken.next();
-    const signal = nextLoadSignal();
-    try {
-      const url = targetSessionId ? withQuery(API_ROUTES.chat, { sessionId: targetSessionId }) : API_ROUTES.chat;
-      const data = await apiRequest<{ sessions?: Session[]; session?: Session | null; messages?: ChatMessage[] }>(url, { signal });
-      setSessions(data.sessions || []);
-      setCurrentSession(data.session || null);
-      setMessages(data.messages || []);
-    } catch (e) {
-      if (!isAbortError(e)) toast.error(apiErrorMessage(e, t("message.loadError")));
-    }
-  };
-
-  // Load on mount. useEffectEvent calls the latest loadData without subscribing to its changing identity.
-  const loadOnMount = useEffectEvent(() => loadData());
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the chat once on mount
-    loadOnMount();
-  }, []);
-
   // Scroll to bottom
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, typing]);
-
-  // Create new session
-  const handleNewSession = async () => {
-    setLoading(true);
-    try {
-      const data = await apiRequest<{ session: Session }>(API_ROUTES.chat, { method: "POST", body: { newSession: true } });
-      await loadData(data.session.id);
-    } catch (e) {
-      toast.error(apiErrorMessage(e, t("message.loadError")));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Delete session
-  const handleDeleteSession = async (sessionId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!(await confirm({ message: t("sidebar.confirmDelete"), confirmLabel: tc("action.delete") }))) return;
-    try {
-      await apiRequest(withQuery(API_ROUTES.chat, { sessionId }), { method: "DELETE" });
-      if (currentSession?.id === sessionId) {
-        await loadData();
-      } else {
-        setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      }
-    } catch (e) {
-      toast.error(apiErrorMessage(e, t("sidebar.deleteFailed")));
-    }
-  };
-
-  // Bulk delete sessions
-  const handleBulkDeleteSessions = async () => {
-    if (selectedSessionIds.length === 0) return;
-    if (
-      !(await confirm({
-        message: t("sidebar.confirmBulkDelete", { count: String(selectedSessionIds.length) }),
-        confirmLabel: tc("action.delete"),
-      }))
-    )
-      return;
-    
-    try {
-      await apiRequest(withQuery(API_ROUTES.chat, { sessionId: selectedSessionIds.join(",") }), { method: "DELETE" });
-      const isActiveSessionDeleted = selectedSessionIds.includes(currentSession?.id || "");
-      setSessions((prev) => prev.filter((s) => !selectedSessionIds.includes(s.id)));
-      setSelectedSessionIds([]);
-      setIsMultiSelectMode(false);
-      if (isActiveSessionDeleted) await loadData();
-    } catch (e) {
-      toast.error(apiErrorMessage(e, t("sidebar.deleteFailed")));
-    }
-  };
-
-  // Start renaming session
-  const startRenameSession = (session: Session, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setEditingSessionId(session.id);
-    setEditTitleText(session.title);
-  };
-
-  // Save session title
-  const handleSaveTitle = async (sessionId: string) => {
-    if (!editTitleText.trim()) return;
-    try {
-      const res = await fetch(API_ROUTES.chat, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, title: editTitleText.trim() }),
-      });
-      if (res.ok) {
-        setSessions((prev) =>
-          prev.map((s) => (s.id === sessionId ? { ...s, title: editTitleText.trim() } : s))
-        );
-        if (currentSession?.id === sessionId) {
-          setCurrentSession((prev) => prev ? { ...prev, title: editTitleText.trim() } : null);
-        }
-        setEditingSessionId(null);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
 
   const handleSendMessage = (text: string) => {
     if (!text.trim() || loading || typing) return;
     setInputMessage("");
     void send(text);
   };
-
-  const handleSelectSession = (sessionId: string) => {
-    if (editingSessionId) return; // ignore if renaming
-    if (isMultiSelectMode) {
-      setSelectedSessionIds((prev) =>
-        prev.includes(sessionId)
-          ? prev.filter((id) => id !== sessionId)
-          : [...prev, sessionId]
-      );
-      return;
-    }
-    loadData(sessionId);
-  };
-
-  // Filtering sessions (and inject temporary new session if active and not saved)
-  const displaySessions = [...sessions];
-  if (currentSession && currentSession.id === DRAFT_CHAT_SESSION_ID && !displaySessions.some((s) => s.id === DRAFT_CHAT_SESSION_ID)) {
-    displaySessions.unshift(currentSession);
-  }
-
-  const filteredSessions = displaySessions.filter((s) =>
-    s.title.toLowerCase().includes(searchQuery.toLowerCase())
-  );
 
   const assistantAvatar = (
     <div className="h-9 w-9 shrink-0 rounded-full border border-purple-200 bg-white flex items-center justify-center text-lg shadow-sm">
@@ -240,10 +96,7 @@ export default function ChatScreen() {
             <Button
               variant={isMultiSelectMode ? "primary" : "secondary"}
               aria-pressed={isMultiSelectMode}
-              onClick={() => {
-                setIsMultiSelectMode(!isMultiSelectMode);
-                setSelectedSessionIds([]);
-              }}
+              onClick={toggleMultiSelectMode}
             >
               {t("sidebar.manage")}
             </Button>
@@ -267,14 +120,8 @@ export default function ChatScreen() {
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
-                  checked={filteredSessions.length > 0 && selectedSessionIds.length === filteredSessions.length}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setSelectedSessionIds(filteredSessions.map((s) => s.id));
-                    } else {
-                      setSelectedSessionIds([]);
-                    }
-                  }}
+                  checked={areAllSelected}
+                  onChange={(e) => setAllSelected(e.target.checked)}
                   className="h-4 w-4 rounded border-purple-200 text-primary focus:ring-primary/30 cursor-pointer accent-primary"
                 />
                 {t("sidebar.selectAll")}
