@@ -18,7 +18,11 @@ export function PasswordInput({ visible, onToggleVisible, ...props }: PasswordIn
     <AdornedInput
       type={visible ? "text" : "password"}
       trailing={
-        <IconButton label={visible ? t("hidePassword") : t("showPassword")} tabIndex={-1} onClick={onToggleVisible}>
+        <IconButton
+          label={visible ? t("hidePasswordLabel") : t("showPasswordLabel")}
+          aria-pressed={visible}
+          onClick={onToggleVisible}
+        >
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </IconButton>
       }

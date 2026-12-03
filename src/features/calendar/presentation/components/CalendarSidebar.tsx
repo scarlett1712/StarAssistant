@@ -120,7 +120,7 @@ export function CalendarSidebar({
                 <span className="text-sm font-bold text-gray-700">{tag.name}</span>
               </button>
 
-              <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
+              <div className="sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 flex items-center gap-0.5 transition-all">
                 {/* Edit button — available for all tags including system ones */}
                 <button
                   onClick={() => onEditTag(tag)}

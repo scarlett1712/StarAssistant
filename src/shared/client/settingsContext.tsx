@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { API_ROUTES } from "@/shared/config/routes";
 import { apiRequest } from "@/shared/client/api";
 import { DEFAULT_USER_SETTINGS, type FontSizeScale, type UserSettingsData } from "@/shared/domain/settings";
@@ -31,6 +31,12 @@ function readCachedSettings(): UserSettingsData {
   }
 }
 
+function writeCachedSettings(settings: UserSettingsData) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {}
+}
+
 interface SettingsContextValue {
   settings: UserSettingsData;
   loading: boolean;
@@ -46,6 +52,17 @@ const SettingsContext = createContext<SettingsContextValue>({
 export function UserSettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<UserSettingsData>(() => readCachedSettings());
   const [loading, setLoading] = useState(true);
+  // Always holds the latest settings so concurrent updates build on each other instead of on a stale closure.
+  const settingsRef = useRef(settings);
+  // Increments per update. Only the newest request may apply the server response.
+  const latestRequest = useRef(0);
+
+  const commit = useCallback((next: UserSettingsData) => {
+    settingsRef.current = next;
+    setSettings(next);
+    applyDomPreferences(next);
+    writeCachedSettings(next);
+  }, []);
 
   useEffect(() => {
     applyDomPreferences(settings);
@@ -56,12 +73,7 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
     apiRequest<UserSettingsData>(API_ROUTES.settings)
       .then((remote) => {
         if (cancelled) return;
-        const merged = { ...DEFAULT_USER_SETTINGS, ...remote };
-        setSettings(merged);
-        applyDomPreferences(merged);
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        } catch {}
+        commit({ ...DEFAULT_USER_SETTINGS, ...remote });
       })
       .catch(() => undefined)
       .finally(() => {
@@ -70,28 +82,39 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [commit]);
 
-  const updateSettings = useCallback(async (patch: Partial<UserSettingsData>) => {
-    const optimistic = { ...settings, ...patch };
-    setSettings(optimistic);
-    applyDomPreferences(optimistic);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(optimistic));
-    } catch {}
+  const updateSettings = useCallback(
+    async (patch: Partial<UserSettingsData>) => {
+      const requestId = ++latestRequest.current;
+      const previous = settingsRef.current;
+      const optimistic = { ...previous, ...patch };
+      commit(optimistic);
 
-    const saved = await apiRequest<UserSettingsData>(API_ROUTES.settings, {
-      method: "PATCH",
-      body: patch,
-    });
-    const merged = { ...DEFAULT_USER_SETTINGS, ...saved };
-    setSettings(merged);
-    applyDomPreferences(merged);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-    } catch {}
-    return merged;
-  }, [settings]);
+      try {
+        const saved = await apiRequest<UserSettingsData>(API_ROUTES.settings, {
+          method: "PATCH",
+          body: patch,
+        });
+        const merged = { ...DEFAULT_USER_SETTINGS, ...saved };
+        // A newer update is in flight and already shows its own optimistic value. Its response will carry the full state.
+        if (requestId === latestRequest.current) commit(merged);
+        return merged;
+      } catch (error) {
+        // Roll back only the keys this update changed, and only if no later update has changed them again.
+        const current = settingsRef.current;
+        const reverted: UserSettingsData = { ...current };
+        for (const key of Object.keys(patch) as (keyof UserSettingsData)[]) {
+          if (current[key] === optimistic[key]) {
+            (reverted as unknown as Record<string, unknown>)[key] = previous[key];
+          }
+        }
+        commit(reverted);
+        throw error;
+      }
+    },
+    [commit],
+  );
 
   return (
     <SettingsContext.Provider value={{ settings, loading, updateSettings }}>

@@ -34,7 +34,7 @@ export default function SetupProfileScreen() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-primary-soft">
+      <div className="min-h-dvh flex items-center justify-center bg-primary-soft">
         <div className="text-center animate-pulse">
           <Spinner className="mx-auto h-12 w-12 text-primary" />
           <p className="mt-4 text-primary font-black">{tc("action.loading")}</p>
@@ -43,19 +43,22 @@ export default function SetupProfileScreen() {
     );
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  /**
+   * Save the profile and advance to the next step. Skipping saves an empty health profile, because the app layout
+   * redirects back to this screen until a Profile record exists.
+   */
+  async function saveAndContinue(skip: boolean) {
     setLoading(true);
     try {
       await apiRequest(API_ROUTES.profile, {
         method: "POST",
         body: {
-          name: name.trim() || tc("app.defaultUserName"),
-          gender: gender || null,
-          age: age === "" ? null : Number(age),
-          heightCm: height === "" ? null : Number(height),
-          weightKg: weight === "" ? null : Number(weight),
-          activityLevel: activity || null,
+          name: (skip ? "" : name.trim()) || tc("app.defaultUserName"),
+          gender: skip ? null : gender || null,
+          age: skip || age === "" ? null : Number(age),
+          heightCm: skip || height === "" ? null : Number(height),
+          weightKg: skip || weight === "" ? null : Number(weight),
+          activityLevel: skip ? null : activity || null,
         },
       });
       // Advance to the next step only after saving successfully.
@@ -67,9 +70,14 @@ export default function SetupProfileScreen() {
     }
   }
 
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void saveAndContinue(false);
+  }
+
   return (
     <StarBackground>
-      <div className="flex min-h-screen items-center justify-center p-5">
+      <div className="flex min-h-dvh items-center justify-center p-5">
         <div className="w-full max-w-[480px] rounded-panel bg-white p-8 shadow-card">
           <h1 className="mb-1 text-center text-3xl font-bold text-primary">{t("setup.title")}</h1>
           <p className="mb-6 text-center text-sm leading-relaxed text-ink-subtle">
@@ -94,7 +102,7 @@ export default function SetupProfileScreen() {
                 </Select>
               </Field>
               <Field label={tc("profile.age")}>
-                <TextInput type="number" value={age} onChange={(e) => setAge(e.target.value)} placeholder={t("setup.agePlaceholder")} />
+                <TextInput type="number" inputMode="numeric" min={1} max={120} step={1} value={age} onChange={(e) => setAge(e.target.value)} placeholder={t("setup.agePlaceholder")} />
               </Field>
             </div>
 
@@ -102,7 +110,7 @@ export default function SetupProfileScreen() {
               <div>
                 <FieldLabel htmlFor="height">{tc("profile.height")}</FieldLabel>
                 <div className="relative">
-                  <TextInput id="height" type="number" value={height} onChange={(e) => setHeight(e.target.value)}
+                  <TextInput id="height" type="number" inputMode="decimal" min={50} max={250} step="0.1" value={height} onChange={(e) => setHeight(e.target.value)}
                     placeholder={t("setup.heightPlaceholder")} className="pr-12" />
                   <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs text-ink-subtle">{t("setup.heightUnit")}</span>
                 </div>
@@ -110,7 +118,7 @@ export default function SetupProfileScreen() {
               <div>
                 <FieldLabel htmlFor="weight">{tc("profile.weight")}</FieldLabel>
                 <div className="relative">
-                  <TextInput id="weight" type="number" value={weight} onChange={(e) => setWeight(e.target.value)}
+                  <TextInput id="weight" type="number" inputMode="decimal" min={20} max={400} step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)}
                     placeholder={t("setup.weightPlaceholder")} className="pr-12" />
                   <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs text-ink-subtle">{t("setup.weightUnit")}</span>
                 </div>
@@ -129,7 +137,7 @@ export default function SetupProfileScreen() {
             </Field>
 
             <div className="flex gap-3 pt-2">
-              <Button variant="secondary" className="flex-1" onClick={() => router.push(ROUTES.setup.notifications)}>
+              <Button variant="secondary" className="flex-1" disabled={loading} onClick={() => void saveAndContinue(true)}>
                 {tc("action.skip")}
               </Button>
               <Button type="submit" className="flex-1" loading={loading} loadingText={tc("action.savingEllipsis")}>

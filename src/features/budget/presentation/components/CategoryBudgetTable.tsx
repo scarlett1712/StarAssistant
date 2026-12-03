@@ -124,7 +124,7 @@ export function CategoryBudgetTable({
                   <TagPill name={cat.name} color={cat.color || colors.primary} />
                   <IconButton
                     label={t("categoryTable.editCategory")}
-                    className="opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100"
+                    className="sm:opacity-0 sm:group-hover/cell:opacity-100 focus-visible:opacity-100"
                     onClick={() => onEditCategory(cat)}
                   >
                     <Pencil className="h-3 w-3" />

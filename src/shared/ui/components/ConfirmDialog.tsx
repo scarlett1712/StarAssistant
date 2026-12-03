@@ -50,14 +50,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         size="sm"
         footer={
           <>
-            <Button variant="secondary" className="flex-1" onClick={() => answer(false)}>
+            {/* Focus Cancel by default so a stray Enter never confirms a destructive action. */}
+            <Button variant="secondary" className="flex-1" onClick={() => answer(false)} autoFocus>
               {request?.cancelLabel ?? tc("action.cancel")}
             </Button>
             <Button
               variant={request?.tone === "primary" ? "primary" : "danger"}
               className="flex-1"
               onClick={() => answer(true)}
-              autoFocus
             >
               {request?.confirmLabel ?? tc("action.confirm")}
             </Button>

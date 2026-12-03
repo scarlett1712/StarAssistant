@@ -205,7 +205,7 @@ export function DraggableStar({
     async function runBriefing() {
       const currentSettings = settingsRef.current;
       if (!isAuthenticated) {
-        const weather = await fetchWeatherSummary(currentSettings.weatherCity);
+        const weather = await fetchWeatherSummary(currentSettings.weatherCity, { allowGeolocation: false });
         if (cancelled) return;
         speak(formatGuestBriefingMessage(currentSettings.starPersonality, now.getHours(), weather), 7000);
         return;

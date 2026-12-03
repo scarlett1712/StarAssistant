@@ -84,7 +84,7 @@ export function DiaryPhotoCard({ photo, compact = false, onEditCaption, onDelete
 
       {/* Time & Actions (visible on hover / non-compact) */}
       {!compact && (
-        <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
           {onEditCaption && (
             <button
               type="button"

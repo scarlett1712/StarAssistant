@@ -9,7 +9,8 @@ import { DraggableStar } from "@/shared/ui/mascot/DraggableStar";
 import { colors } from "@/shared/theme/tokens";
 import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
-import { Button, FieldLabel, Spinner, TextInput } from "@/shared/ui/components";
+import { Button, FieldLabel, Spinner, TextInput, useToast } from "@/shared/ui/components";
+import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { API_ROUTES, ROUTES } from "@/shared/config/routes";
 import { DEFAULT_DAILY_WATER_ML } from "@/shared/domain/healthDefaults";
 
@@ -19,6 +20,7 @@ export default function SetupWaterScreen() {
   const t = useTranslations("water");
   const tc = useTranslations("common");
   const router = useRouter();
+  const toast = useToast();
   const { data: session, status } = useRequireAuth();
   const userEmail = session?.user?.email || "";
 
@@ -42,10 +44,12 @@ export default function SetupWaterScreen() {
           const endHour = 21;
           const interval = (endHour - startHour) / (numSlots - 1);
           
+          // Round to the nearest half hour so intervals such as 2.5 hours keep their :30 slots.
           const newSlots = Array.from({ length: numSlots }).map((_, i) => {
-            const h = Math.round(startHour + i * interval);
-            const m = (h % 1) >= 0.5 ? 30 : 0;
-            return `${String(Math.floor(h)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+            const halfHours = Math.round((startHour + i * interval) * 2);
+            const h = Math.floor(halfHours / 2);
+            const m = halfHours % 2 === 1 ? 30 : 0;
+            return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
           });
           
           setSlots([...new Set(newSlots)].sort()); // unique and sort
@@ -57,7 +61,7 @@ export default function SetupWaterScreen() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-primary-soft">
+      <div className="min-h-dvh flex items-center justify-center bg-primary-soft">
         <div className="text-center animate-pulse">
           <Spinner className="mx-auto h-12 w-12 text-primary" />
           <p className="mt-4 text-primary font-black">{tc("action.loading")}</p>
@@ -67,9 +71,9 @@ export default function SetupWaterScreen() {
   }
 
   function addSlot() {
-    const t = newSlot.trim();
-    if (t && !slots.includes(t)) {
-      setSlots((prev) => [...prev, t].sort());
+    const time = newSlot.trim();
+    if (time && !slots.includes(time)) {
+      setSlots((prev) => [...prev, time].sort());
       setNewSlot("");
     }
   }
@@ -79,15 +83,23 @@ export default function SetupWaterScreen() {
   }
 
   async function handleSubmit() {
+    const dailyTargetMl = Math.round(Number(target));
+    if (!Number.isFinite(dailyTargetMl) || dailyTargetMl < 500 || dailyTargetMl > 6000) {
+      toast.error(t("setup.invalidTarget"));
+      return;
+    }
+
     setLoading(true);
     try {
-      await fetch(API_ROUTES.water, {
+      await apiRequest(API_ROUTES.water, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "goal", dailyTargetMl: Number(target), slots }),
+        body: { type: "goal", dailyTargetMl, slots },
       });
+      // Continue only after the goal was saved, so a failed save is never reported as success.
       markNewSignup(userEmail);
       router.push(ROUTES.dashboard);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, t("setup.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -95,7 +107,7 @@ export default function SetupWaterScreen() {
 
   return (
     <StarBackground>
-      <div className="flex min-h-screen items-center justify-center p-5">
+      <div className="flex min-h-dvh items-center justify-center p-5">
         <div className="w-full max-w-[500px] rounded-panel bg-white p-8 shadow-card relative overflow-hidden">
           {/* Glass icon */}
           <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center">
@@ -129,7 +141,7 @@ export default function SetupWaterScreen() {
             <div>
               <FieldLabel htmlFor="target">{t("setup.targetLabel")}</FieldLabel>
               <div className="relative">
-                <TextInput id="target" type="number" value={target} onChange={(e) => setTarget(e.target.value)} className="pr-12" />
+                <TextInput id="target" type="number" inputMode="numeric" min={500} max={6000} value={target} onChange={(e) => setTarget(e.target.value)} className="pr-12" />
                 <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-medium text-primary">{tc("unit.ml")}</span>
               </div>
             </div>
@@ -138,7 +150,7 @@ export default function SetupWaterScreen() {
               <FieldLabel>{t("setup.slotsLabel")}</FieldLabel>
               <div className="flex flex-wrap gap-2 rounded-xl border border-primary-line bg-primary-subtle p-4">
                 {slots.map((s) => (
-                  <button key={s} type="button" onClick={() => removeSlot(s)}
+                  <button key={s} type="button" onClick={() => removeSlot(s)} aria-label={t("setup.removeSlotAria", { time: s })}
                     className="rounded-lg border border-primary-line-strong bg-white px-3 py-1.5 text-sm font-medium text-ink transition hover:bg-red-50 hover:border-red-300 hover:text-red-500 shadow-sm flex items-center gap-1 group">
                     {s}
                     <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5 text-gray-400 group-hover:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">

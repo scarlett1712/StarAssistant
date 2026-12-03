@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ROUTES } from "@/shared/config/routes";
+import { START_ROUTES } from "@/shared/domain/settings";
 
 const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -10,9 +10,7 @@ export const updateSettingsSchema = z.object({
   quietHoursEnabled: z.boolean().optional(),
   quietStart: z.string().regex(hhmmRegex).optional(),
   quietEnd: z.string().regex(hhmmRegex).optional(),
-  defaultStartRoute: z
-    .enum([ROUTES.dashboard, ROUTES.diary, ROUTES.nutrition, ROUTES.calendar, ROUTES.budget, ROUTES.chat])
-    .optional(),
+  defaultStartRoute: z.enum(START_ROUTES).optional(),
   weatherCity: z.enum(["auto", "hanoi", "hcm", "danang"]).optional(),
   starRoamEnabled: z.boolean().optional(),
   starPersonality: z.enum(["cute", "cool", "tsundere", "energetic", "zen"]).optional(),

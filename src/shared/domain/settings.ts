@@ -19,6 +19,20 @@ export interface UserSettingsData {
   starSoundEnabled: boolean;
 }
 
+/** Pages a user may choose as their landing page after signing in. Also the allowlist for the post-login redirect. */
+export const START_ROUTES = [
+  ROUTES.dashboard,
+  ROUTES.diary,
+  ROUTES.nutrition,
+  ROUTES.calendar,
+  ROUTES.budget,
+  ROUTES.chat,
+] as const;
+
+export function isStartRoute(route: string): route is (typeof START_ROUTES)[number] {
+  return (START_ROUTES as readonly string[]).includes(route);
+}
+
 export const DEFAULT_USER_SETTINGS: UserSettingsData = {
   theme: "light",
   fontSize: "md",

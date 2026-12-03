@@ -80,7 +80,7 @@ export function CalendarTaskCard({ task, variant, layout, onOpen, onFloat }: Cal
         title={`${task.title} (${monthTime})`}
       >
         <span style={{ color: monthTextColor }} className={cn("flex-1 truncate font-bold", done && "line-through opacity-50")}>📌 {task.title}</span>
-        <span style={{ color: monthTextColor }} className="shrink-0 text-[9px] font-semibold opacity-75">{monthTime}</span>
+        <span style={{ color: monthTextColor }} className="shrink-0 text-3xs font-semibold opacity-75">{monthTime}</span>
         <div className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotClass)} />
       </motion.div>
     );

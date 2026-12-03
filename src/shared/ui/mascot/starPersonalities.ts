@@ -140,9 +140,10 @@ function describeWmoCode(code: number): string {
   return "Có dông bão";
 }
 
-async function resolveCoords(city: WeatherCity): Promise<{ lat: number; lon: number }> {
+async function resolveCoords(city: WeatherCity, allowGeolocation: boolean): Promise<{ lat: number; lon: number }> {
   if (city !== "auto") return WEATHER_CITY_COORDS[city];
-  if (typeof navigator !== "undefined" && navigator.geolocation) {
+  // Guests get the default city. Asking for the exact position before sign-in surprises users with a permission prompt.
+  if (allowGeolocation && typeof navigator !== "undefined" && navigator.geolocation) {
     try {
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000, maximumAge: 600_000 });
@@ -155,9 +156,12 @@ async function resolveCoords(city: WeatherCity): Promise<{ lat: number; lon: num
   return WEATHER_CITY_COORDS.hanoi;
 }
 
-export async function fetchWeatherSummary(city: WeatherCity): Promise<string | null> {
+export async function fetchWeatherSummary(
+  city: WeatherCity,
+  options: { allowGeolocation?: boolean } = {},
+): Promise<string | null> {
   try {
-    const { lat, lon } = await resolveCoords(city);
+    const { lat, lon } = await resolveCoords(city, options.allowGeolocation ?? true);
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code`;
     const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) return null;

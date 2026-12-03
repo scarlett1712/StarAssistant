@@ -373,6 +373,8 @@
       "passwordPlaceholder": "••••••••",
       "hidePassword": "Ẩn",
       "showPassword": "Hiện",
+      "hidePasswordLabel": "Ẩn mật khẩu",
+      "showPasswordLabel": "Hiện mật khẩu",
       "resetting": "Đang cập nhật...",
       "reset": "Đặt lại mật khẩu",
       "successMessage": "Mật khẩu của bạn đã được cập nhật thành công!",
@@ -937,7 +939,10 @@
       "targetLabel": "Tổng lượng nước trong ngày *",
       "slotsLabel": "Khung giờ nhắc *",
       "later": "Để sau",
-      "submit": "Xác nhận & Lưu"
+      "submit": "Xác nhận & Lưu",
+      "saveFailed": "Không lưu được lịch uống nước, vui lòng thử lại.",
+      "invalidTarget": "Vui lòng nhập lượng nước từ 500 đến 6000 ml.",
+      "removeSlotAria": "Xóa khung giờ {time}"
     },
     "tab": {
       "toast": {

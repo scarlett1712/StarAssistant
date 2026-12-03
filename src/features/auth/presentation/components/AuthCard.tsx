@@ -11,7 +11,7 @@ interface AuthCardProps {
 /** Centered white card shared by the sign-in, registration and password-reset screens. */
 export function AuthCard({ title, subtitle, icon, children }: AuthCardProps) {
   return (
-    <div className="flex min-h-screen items-center justify-center p-5">
+    <div className="flex min-h-dvh items-center justify-center p-5">
       <div className="w-full max-w-[420px] rounded-panel bg-white p-8 shadow-card">
         <div className="mb-7 text-center">
           {icon && (

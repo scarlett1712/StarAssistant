@@ -33,7 +33,8 @@ function LoginContent() {
   const sessionRevoked = searchParams.get("revoked") === "1";
 
   useEffect(() => {
-    if (status === "authenticated" && data?.user?.id) router.push(ROUTES.dashboard);
+    // Go through the home route, which redirects to the landing page chosen in Settings.
+    if (status === "authenticated" && data?.user?.id) router.replace(ROUTES.home);
   }, [data?.user?.id, router, status]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -50,7 +51,7 @@ function LoginContent() {
       clearCache(); // Clear old cached data from previous session
       setShowLoading(true);
       setTimeout(() => {
-        router.push(ROUTES.dashboard);
+        router.replace(ROUTES.home);
         router.refresh();
       }, 2500);
     } finally {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff, Moon, Shield, Sparkles, Sun, Volume2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ROUTES } from "@/shared/config/routes";
@@ -8,6 +8,51 @@ import { apiErrorMessage } from "@/shared/client/api";
 import { useUserSettings } from "@/shared/client/settingsContext";
 import { STAR_PERSONALITIES, type FontSizeScale, type StarPersonality, type ThemeMode, type WeatherCity } from "@/features/settings/domain/settingsTypes";
 import { Button, SegmentedControl, useToast } from "@/shared/ui/components";
+
+const TIME_SAVE_DEBOUNCE_MS = 500;
+
+/**
+ * Time input that saves once the user pauses, instead of on every keystroke.
+ * Browsers fire onChange for each edited segment, which would otherwise send a PATCH and a toast per key press.
+ */
+function DebouncedTimeInput({ value, onCommit }: { value: string; onCommit: (value: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitRef = useRef(onCommit);
+
+  useEffect(() => {
+    commitRef.current = onCommit;
+  }, [onCommit]);
+
+  // Follow external changes, such as the server response or a rollback.
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const handleChange = (next: string) => {
+    setDraft(next);
+    if (timer.current) clearTimeout(timer.current);
+    // An empty value means the user is mid-edit. Wait for a complete time.
+    if (!next || next === value) return;
+    timer.current = setTimeout(() => commitRef.current(next), TIME_SAVE_DEBOUNCE_MS);
+  };
+
+  return (
+    <input
+      type="time"
+      value={draft}
+      onChange={(e) => handleChange(e.target.value)}
+      className="rounded-xl border border-gray-200 px-2.5 py-1.5 text-xs"
+    />
+  );
+}
 
 export default function SettingsScreen() {
   const t = useTranslations("settings");
@@ -127,20 +172,16 @@ export default function SettingsScreen() {
                 <div className="flex flex-wrap items-center gap-4 pl-1">
                   <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
                     <span>{t("quietStart")}</span>
-                    <input
-                      type="time"
+                    <DebouncedTimeInput
                       value={settings.quietStart}
-                      onChange={(e) => void patch("quietStart", { quietStart: e.target.value })}
-                      className="rounded-xl border border-gray-200 px-2.5 py-1.5 text-xs"
+                      onCommit={(quietStart) => void patch("quietStart", { quietStart })}
                     />
                   </label>
                   <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
                     <span>{t("quietEnd")}</span>
-                    <input
-                      type="time"
+                    <DebouncedTimeInput
                       value={settings.quietEnd}
-                      onChange={(e) => void patch("quietEnd", { quietEnd: e.target.value })}
-                      className="rounded-xl border border-gray-200 px-2.5 py-1.5 text-xs"
+                      onCommit={(quietEnd) => void patch("quietEnd", { quietEnd })}
                     />
                   </label>
                 </div>

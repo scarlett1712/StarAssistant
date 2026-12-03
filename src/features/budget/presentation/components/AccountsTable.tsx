@@ -57,7 +57,7 @@ export function AccountsTable({
                   <TagPill name={acc.name} color={acc.color || colors.primary} />
                   <IconButton
                     label={tBudget("accounts.edit")}
-                    className="opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100"
+                    className="sm:opacity-0 sm:group-hover/cell:opacity-100 focus-visible:opacity-100"
                     onClick={() => onEdit(acc)}
                   >
                     <Pencil className="h-3 w-3" />

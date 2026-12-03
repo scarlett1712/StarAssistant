@@ -344,7 +344,7 @@ export default function ChatScreen() {
 
                   {/* Sidebar options */}
                   {!isEditing && !isMultiSelectMode && (
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-gradient-to-l from-white via-white pl-4 py-1.5 pr-0.5">
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity bg-gradient-to-l from-white via-white pl-4 py-1.5 pr-0.5">
                       <IconButton label={t("sidebar.rename")} onClick={(e) => startRenameSession(session, e)}>
                         <Edit2 className="h-3.5 w-3.5" />
                       </IconButton>
