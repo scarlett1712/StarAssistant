@@ -103,3 +103,96 @@
   --shadow-divider: 0 1px 0 0 rgba(243, 232, 255, 1);
   --shadow-bar-top: 0 -4px 20px rgba(0, 0, 0, 0.08);
 }
+
+/*
+ * Dark theme palette: the only place these colours are written. globals.css reads them and darkContrast.test.ts checks
+ * the contrast between them, so a change that makes a control disappear into its background fails a test.
+ *
+ * Surfaces step up in brightness the closer they are to the user:
+ *   page (#0F172A)  <  card (#1E293B)  <  raised (#334155)  <  raised-hover (#475569)
+ * The first version used #1E293B for both the card and the secondary button, so a secondary button was 1 colour step
+ * (contrast 1.01:1) from the card behind it and could not be seen.
+ *
+ * Not in @theme on purpose: these are not Tailwind utilities, and tokens.test.ts only mirrors --color-* values.
+ */
+:root {
+  --dark-page: #0f172a;
+  --dark-card: #1e293b;
+  /** Fraction of the card colour kept over the page, so translucent glass cards still let the page show through. */
+  --dark-card-opacity: 92%;
+  --dark-raised: #334155;
+  --dark-raised-hover: #475569;
+  /** Outline that makes the edge of a secondary button visible against the card (needs 3:1, WCAG 1.4.11). */
+  --dark-outline: #71829c;
+  --dark-text: #f1f5f9;
+  --dark-text-body: #cbd5e1;
+  --dark-text-muted: #a3b1c6;
+  --dark-accent: #8b5cf6;
+  /** Share of --dark-accent mixed into the card for a soft purple surface. */
+  --dark-accent-soft-opacity: 30%;
+  --dark-accent-text: #d8b4fe;
+}
+
+/*
+ * Semantic colours: the name says the job (page card, inset field, body text), and the value switches with the theme.
+ * Components in src/shared/ui use these, so they need no per-class override for the dark theme.
+ *
+ * Light values are identical to the colours they replace (white, gray-50, ink-*, line...). Dark values come from the
+ * --dark-* palette above, so darkContrast.test.ts and semanticTokens.test.ts keep them readable.
+ *
+ * Screens that still use bg-white, text-gray-* and so on are handled by the older html.dark overrides in globals.css.
+ */
+:root {
+  --surface: #ffffff;
+  --surface-sunken: #f9fafb;
+  --surface-raised: #f3f4f6;
+  --surface-raised-hover: #e5e7eb;
+  --surface-accent: #f5f3ff;
+  --surface-accent-strong: #f3e8ff;
+  --edge: #e5e7eb;
+  --edge-soft: #f3e8ff;
+  --edge-accent: #e9d5ff;
+  --fg-strong: #1f2937;
+  --fg: #374151;
+  --fg-secondary: #4b5563;
+  --fg-muted: #6b7280;
+  --fg-subtle: #9ca3af;
+  --fg-accent: #a172fd;
+}
+
+html.dark {
+  --surface: var(--dark-card);
+  --surface-sunken: var(--dark-raised);
+  --surface-raised: var(--dark-raised);
+  --surface-raised-hover: var(--dark-raised-hover);
+  --surface-accent: color-mix(in srgb, var(--dark-accent) var(--dark-accent-soft-opacity), var(--dark-card));
+  --surface-accent-strong: color-mix(in srgb, var(--dark-accent) var(--dark-accent-soft-opacity), var(--dark-card));
+  --edge: rgba(148, 163, 184, 0.22);
+  --edge-soft: rgba(148, 163, 184, 0.22);
+  --edge-accent: rgba(148, 163, 184, 0.22);
+  --fg-strong: var(--dark-text);
+  --fg: var(--dark-text-body);
+  --fg-secondary: var(--dark-text-body);
+  --fg-muted: var(--dark-text-muted);
+  --fg-subtle: var(--dark-text-muted);
+  --fg-accent: var(--dark-accent-text);
+}
+
+/* Registers the variables above as Tailwind colours: bg-surface, bg-surface-raised, text-fg-muted, border-edge... */
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-raised-hover: var(--surface-raised-hover);
+  --color-surface-accent: var(--surface-accent);
+  --color-surface-accent-strong: var(--surface-accent-strong);
+  --color-edge: var(--edge);
+  --color-edge-soft: var(--edge-soft);
+  --color-edge-accent: var(--edge-accent);
+  --color-fg-strong: var(--fg-strong);
+  --color-fg: var(--fg);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-fg-accent: var(--fg-accent);
+}

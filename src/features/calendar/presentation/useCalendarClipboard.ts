@@ -73,7 +73,7 @@ export function useCalendarClipboard(
       endAt = newEnd.toISOString();
     }
 
-    const payload: any = {
+    const payload: Record<string, unknown> = {
       title: t("paste.copyTitle", { title: copiedItem.title }),
       description: copiedItem.description || "",
       notification: copiedItem.notification,

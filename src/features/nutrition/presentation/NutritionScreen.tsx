@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, Suspense } from "react";
+import { useState, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { MealManagementTab } from "@/features/nutrition/presentation/components/MealManagementTab";
 import { WaterReminderTab } from "@/features/water/presentation/components/WaterReminderTab";
@@ -62,6 +62,9 @@ const buildWaterTourSteps = (t: NutritionTranslator, tc: CommonTranslator): Tour
   }
 ];
 
+type NutritionTab = "meal" | "water";
+const isNutritionTab = (value: string | null): value is NutritionTab => value === "meal" || value === "water";
+
 function NutritionTabsContent() {
   const t = useTranslations("nutrition");
   const tc = useTranslations("common");
@@ -70,13 +73,15 @@ function NutritionTabsContent() {
   const waterTourSteps = useMemo(() => buildWaterTourSteps(t, tc), [t, tc]);
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<"meal" | "water">("meal");
+  const [activeTab, setActiveTab] = useState<NutritionTab>(() => (isNutritionTab(tabParam) ? tabParam : "meal"));
 
-  useEffect(() => {
-    if (tabParam === "water" || tabParam === "meal") {
-      setActiveTab(tabParam as any);
-    }
-  }, [tabParam]);
+  // A link to ?tab=water (for example from a notification) switches tab even when the page is already open. Adjusting
+  // state while rendering, keyed on the previous param, is the React-recommended way to follow a prop without an effect.
+  const [seenTabParam, setSeenTabParam] = useState(tabParam);
+  if (seenTabParam !== tabParam) {
+    setSeenTabParam(tabParam);
+    if (isNutritionTab(tabParam)) setActiveTab(tabParam);
+  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-8">

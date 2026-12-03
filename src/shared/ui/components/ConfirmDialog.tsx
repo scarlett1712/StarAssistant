@@ -64,7 +64,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           </>
         }
       >
-        <p className="text-sm font-medium text-ink-secondary">{request?.message}</p>
+        <p className="text-sm font-medium text-fg-secondary">{request?.message}</p>
       </Modal>
     </ConfirmContext.Provider>
   );

@@ -1,24 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { 
-  format, 
-  addDays, 
-  subDays, 
-  isSameDay, 
-  parseISO, 
-  startOfWeek, 
-  endOfWeek, 
-  eachDayOfInterval,
-  startOfDay,
-  endOfDay,
-  startOfMonth,
-  endOfMonth,
-  addMonths,
-  subMonths,
-  addWeeks,
-  subWeeks,
-} from "date-fns";
+import { useState } from "react";
+import { format, addDays, subDays, isSameDay, parseISO, addMonths, subMonths, addWeeks, subWeeks } from "date-fns";
 import { 
   AreaChart, 
   Area, 
@@ -35,18 +18,14 @@ import {
   Utensils, 
   Calendar,
 } from "lucide-react";
-import { fetchWithCache, notifyDataChanged } from "@/shared/client/cacheSync";
-import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { colors } from "@/shared/theme/tokens";
 import { useTranslations } from "next-intl";
 import { formatDate } from "@/shared/i18n/format";
-import { MEAL_CATEGORIES, defaultMealTime, mealCategoryForHour } from "@/features/nutrition/domain/mealCategories";
-import { TOAST_DURATION, Button, IconButton, LinkedDeleteModal, SegmentedControl, useConfirm, useToast } from "@/shared/ui/components";
+import { MEAL_CATEGORIES } from "@/features/nutrition/domain/mealCategories";
+import { TOAST_DURATION, Button, IconButton, LinkedDeleteModal, SegmentedControl, useToast } from "@/shared/ui/components";
 import { MealDetailsModal } from "./MealDetailsModal";
 import { MealFormModal } from "./MealFormModal";
 import type { Meal, MealCategoryDetails } from "./mealTypes";
-import { API_ROUTES, withQuery } from "@/shared/config/routes";
-import { useDataSync } from "@/shared/client/hooks";
 import { HOUR_ROW_PX, dayColumnHeight, visibleHours } from "@/features/calendar/presentation/timeGrid";
 import { useHiddenHours } from "@/features/calendar/presentation/components/useHiddenHours";
 import { MonthGrid } from "@/features/calendar/presentation/components/MonthGrid";
@@ -54,7 +33,19 @@ import { TimeGridHeader } from "@/features/calendar/presentation/components/Time
 import { HourLabels } from "@/features/calendar/presentation/components/HourLabels";
 import { HourContextMenu } from "@/features/calendar/presentation/components/HourContextMenu";
 import { MealTimeCard } from "./MealTimeCard";
-import { emitStarNotification } from "@/shared/client/appEvents";
+import { useMeals } from "../useMeals";
+import { useMealForm } from "../useMealForm";
+import { useMealDeletion } from "../useMealDeletion";
+import {
+  calorieProgressPercent,
+  isMealVisible,
+  lastSevenDaysChart,
+  mealTopOffset,
+  mealsOnDay,
+  monthGridDays,
+  totalCalories,
+  weekDaysOf,
+} from "@/features/nutrition/domain/mealCalendar";
 import { STORAGE_KEYS } from "@/shared/client/storageKeys";
 import { DEFAULT_DAILY_CALORIES } from "@/shared/domain/healthDefaults";
 
@@ -67,208 +58,31 @@ export function MealManagementTab() {
   const t = useTranslations("nutrition");
   const tCam = useTranslations("diary.camera");
   const tc = useTranslations("common");
-  const [meals, setMeals] = useState<Meal[]>([]);
-  const [deletingMeal, setDeletingMeal] = useState<Meal | null>(null);
-  const [profile, setProfile] = useState<any>(null);
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [activeView, setActiveView] = useState<"list" | "month" | "week" | "day">("list");
-  
-  // Modals
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [editingMeal, setEditingMeal] = useState<Meal | null>(null);
   const [selectedMealForDetails, setSelectedMealForDetails] = useState<Meal | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  // Form state
-  const [mealName, setMealName] = useState("");
-  const [grams, setGrams] = useState<number | "">("");
-  const [calories, setCalories] = useState<number | "">("");
-  const [category, setCategory] = useState<string>(MEAL.breakfast);
-  const [mealTime, setMealTime] = useState("07:00");
-
-  const selectCategory = (cat: string) => {
-    setCategory(cat);
-    setMealTime(defaultMealTime(cat));
-  };
-
-  const getRealTimeMealDefaults = () => {
-    const now = new Date();
-    return { time: format(now, "HH:mm"), category: mealCategoryForHour(now.getHours()) as string };
-  };
-  
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const toast = useToast();
-  const confirm = useConfirm();
-
   const showToast = (msg: string) => toast.success(msg, { durationMs: TOAST_DURATION_MS });
+
+  const { meals, profile, loading, loadMeals } = useMeals(selectedDate);
+  const reloadMeals = () => loadMeals();
+  const {
+    showAddModal, editingMeal, isSubmitting,
+    mealName, setMealName, grams, setGrams, calories, setCalories, category, mealTime, setMealTime,
+    selectCategory, closeFormModal, openEditMeal, openNewMeal, openNewMealAtHour, onSubmit,
+  } = useMealForm({ selectedDate, reloadMeals, showToast });
+  const { deletingMeal, setDeletingMeal, deleteMeal, executeDeleteMeal } = useMealDeletion({
+    meals,
+    reloadMeals,
+    showToast,
+    onDeleted: () => setSelectedMealForDetails(null),
+  });
+
   const { hiddenHours, hourMenu, openHourMenu, closeHourMenu, hideHour, showAllHours } = useHiddenHours(
     STORAGE_KEYS.nutritionHiddenHours,
     showToast,
   );
-
-  const closeFormModal = () => {
-    setShowAddModal(false);
-    setEditingMeal(null);
-  };
-
-  const openEditMeal = (meal: Meal) => {
-    setEditingMeal(meal);
-    setMealName(meal.mealName);
-    setGrams(meal.grams > 0 ? meal.grams : "");
-    setCalories(meal.calories > 0 ? meal.calories : "");
-    setCategory(meal.note || MEAL.breakfast);
-
-    const eatenDate = parseISO(meal.eatenAt);
-    const h = String(eatenDate.getHours()).padStart(2, "0");
-    const m = String(eatenDate.getMinutes()).padStart(2, "0");
-    setMealTime(`${h}:${m}`);
-
-    setShowAddModal(true);
-  };
-
-  /**
-   * Load meals for the visible window: the month grid (which also shows the leading and trailing days of the
-   * neighbouring months), widened to include the last 7 days used by the chart. The unscoped list returns only the
-   * most recent meals, so earlier months and busy weeks would otherwise be incomplete.
-   */
-  async function loadMeals(forDate: Date = selectedDate) {
-    const from = startOfDay(
-      new Date(Math.min(startOfWeek(startOfMonth(forDate), { weekStartsOn: 1 }).getTime(), subDays(new Date(), 6).getTime())),
-    );
-    const to = endOfDay(
-      new Date(Math.max(endOfWeek(endOfMonth(forDate), { weekStartsOn: 1 }).getTime(), new Date().getTime())),
-    );
-    try {
-      fetchWithCache<Meal[]>(withQuery(API_ROUTES.meals.root, { from: from.toISOString(), to: to.toISOString() }), undefined, {
-        onInstant: (cached) => {
-          if (cached) {
-            setMeals(cached);
-            setLoading(false);
-          }
-        },
-        onFresh: (data) => {
-          setMeals(data);
-          setLoading(false);
-        },
-      }).catch((e) => {
-        console.error(e);
-        setLoading(false);
-      });
-    } catch (e) {
-      console.error(e);
-      setLoading(false);
-    }
-  }
-
-  async function loadProfile() {
-    try {
-      fetchWithCache<any>(API_ROUTES.profile, undefined, {
-        onInstant: (cached) => { if (cached) setProfile(cached); },
-        onFresh: (data) => setProfile(data),
-      }).catch(console.error);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  useEffect(() => {
-    loadProfile();
-  }, []);
-
-  // Reload when the user moves to another month, not only on the first render.
-  const visibleMonth = format(selectedDate, "yyyy-MM");
-  useEffect(() => {
-    loadMeals(selectedDate);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadMeals reads selectedDate, which visibleMonth tracks.
-  }, [visibleMonth]);
-
-  useDataSync(() => loadMeals(), { domains: ["meals"] });
-
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (isSubmitting) return;
-    if (!mealName.trim()) return;
-    
-    // Edits keep the meal's original date even when opened from the month grid or details. New meals use the selected date.
-    const eatenAt = editingMeal ? parseISO(editingMeal.eatenAt) : new Date(selectedDate);
-    const [h, m] = mealTime.split(":");
-    eatenAt.setHours(Number(h), Number(m), 0, 0);
-
-    setIsSubmitting(true);
-    try {
-      const url = API_ROUTES.meals.root;
-      const method = editingMeal ? "PATCH" : "POST";
-      const bodyPayload: any = {
-        mealName: mealName.trim(), 
-        grams: grams === "" ? 0 : Number(grams), 
-        calories: calories === "" ? 0 : Number(calories), 
-        note: category, 
-        eatenAt: eatenAt.toISOString() 
-      };
-      if (editingMeal) {
-        bodyPayload.id = editingMeal.id;
-      }
-
-      const newMeal = await apiRequest<{ id: string; mealName: string }>(url, { method, body: bodyPayload });
-
-      setMealName("");
-      setGrams("");
-      setCalories("");
-      setCategory(MEAL.breakfast);
-      setEditingMeal(null);
-      setShowAddModal(false);
-      showToast(editingMeal ? t("meal.toast.updated") : tc("mealForm.saved"));
-      notifyDataChanged("meals");
-      loadMeals();
-
-      // Trigger Star AI calorie portion estimation
-      if (method === "POST" && newMeal && newMeal.id) {
-        emitStarNotification({
-            type: "meal-estimate",
-            message: tc("mealForm.loggedNotice", { mealName: newMeal.mealName }),
-            mealId: newMeal.id,
-            mealName: newMeal.mealName,
-          });
-      }
-    } catch (e) {
-      toast.error(apiErrorMessage(e, tc("mealForm.saveFailed")), { durationMs: TOAST_DURATION_MS });
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  async function executeDeleteMeal(id: string, deletePhotos: boolean) {
-    try {
-      const res = await fetch(withQuery(API_ROUTES.meals.root, { id, deletePhotos: deletePhotos ? "1" : undefined }), {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        setSelectedMealForDetails(null);
-        showToast(t("meal.toast.deleted"));
-        notifyDataChanged("meals");
-        if (deletePhotos) notifyDataChanged("diary");
-        loadMeals();
-      }
-    } catch (e) {
-      console.error(e);
-      toast.error(t("meal.toast.deleteFailed"), { durationMs: TOAST_DURATION_MS });
-    }
-  }
-
-  async function deleteMeal(id: string) {
-    const meal = meals.find((m) => m.id === id);
-    if (meal && (meal._count?.diaryPhotos ?? 0) > 0) {
-      setDeletingMeal(meal);
-      return;
-    }
-    const confirmed = await confirm({
-      title: t("meal.deleteConfirm.title"),
-      message: t("meal.deleteConfirm.message"),
-      cancelLabel: tc("action.close"),
-    });
-    if (!confirmed) return;
-    await executeDeleteMeal(id, false);
-  }
 
   // Categories helper
   const categoryConfig: Record<string, MealCategoryDetails> = {
@@ -283,47 +97,17 @@ export function MealManagementTab() {
     return categoryConfig[key] || { label: note || tc("meal.other"), emoji: "🍲", bg: "bg-gray-100 text-gray-600", fill: colors.mealSnackSoft, border: colors.inkMuted, text: colors.ink };
   };
 
-  // Generate week days for calendar week selector
-  const weekStart = startOfWeek(selectedDate, { weekStartsOn: 1 });
-  const weekEnd = endOfWeek(selectedDate, { weekStartsOn: 1 });
-  const weekDays = eachDayOfInterval({ start: weekStart, end: weekEnd });
+  const weekDays = weekDaysOf(selectedDate);
 
-  const selectedDayMeals = meals.filter(m => isSameDay(parseISO(m.eatenAt), selectedDate));
-  const selectedDayTotal = selectedDayMeals.reduce((acc, m) => acc + m.calories, 0);
+  const selectedDayMeals = mealsOnDay(meals, selectedDate);
+  const selectedDayTotal = totalCalories(selectedDayMeals);
   const targetCalories = profile?.dailyCalories || DEFAULT_DAILY_CALORIES;
-  const progressPercent = Math.min(100, Math.round((selectedDayTotal / targetCalories) * 100));
+  const progressPercent = calorieProgressPercent(selectedDayTotal, targetCalories);
 
-  // Prepare chart data (last 7 days)
-  const chartData = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dayMeals = meals.filter(m => isSameDay(parseISO(m.eatenAt), d));
-    const total = dayMeals.reduce((acc, m) => acc + m.calories, 0);
-    chartData.push({
-      name: format(d, "dd/MM"),
-      calories: total,
-    });
-  }
+  // Chart data for the last 7 days
+  const chartData = lastSevenDaysChart(meals, new Date());
 
-  // Calendar coordinates calculation
-  const startRange = startOfWeek(startOfMonth(selectedDate), { weekStartsOn: 1 });
-  const endRange = endOfWeek(endOfMonth(selectedDate), { weekStartsOn: 1 });
-  const daysInMonth = eachDayOfInterval({ start: startRange, end: endRange });
-
-  const getMealAbsoluteTop = (eatenAtIso: string) => {
-    const d = new Date(eatenAtIso);
-    const hours = d.getHours() + d.getMinutes() / 60;
-    const hiddenBefore = hiddenHours.filter(h => h < hours).length;
-    const adjustedHours = hours - hiddenBefore;
-    return adjustedHours * HOUR_ROW_PX;
-  };
-
-  const getMealVisibility = (eatenAtIso: string) => {
-    const d = new Date(eatenAtIso);
-    const hour = d.getHours();
-    return !hiddenHours.includes(hour);
-  };
+  const daysInMonth = monthGridDays(selectedDate);
 
   const handleMonthDayClick = (day: Date) => {
     setSelectedDate(day);
@@ -332,13 +116,7 @@ export function MealManagementTab() {
 
   const openAddMealAtTime = (date: Date, hour: number) => {
     setSelectedDate(date);
-    setMealName("");
-    setGrams("");
-    setCalories("");
-    const cat = mealCategoryForHour(hour);
-    setCategory(cat);
-    setMealTime(`${String(hour).padStart(2, "0")}:00`);
-    setShowAddModal(true);
+    openNewMealAtHour(hour);
   };
 
   /** Click an empty hour cell to add a meal at that time. */
@@ -354,14 +132,14 @@ export function MealManagementTab() {
 
   const renderTimedMeals = (day: Date, variant: "week" | "day") =>
     meals
-      .filter((m) => isSameDay(parseISO(m.eatenAt), day) && getMealVisibility(m.eatenAt))
+      .filter((m) => isSameDay(parseISO(m.eatenAt), day) && isMealVisible(m.eatenAt, hiddenHours))
       .map((meal) => (
         <MealTimeCard
           key={meal.id}
           meal={meal}
           category={getCategoryDetails(meal.note)}
           variant={variant}
-          top={getMealAbsoluteTop(meal.eatenAt)}
+          top={mealTopOffset(meal.eatenAt, hiddenHours, HOUR_ROW_PX)}
           onOpen={() => setSelectedMealForDetails(meal)}
         />
       ));
@@ -490,16 +268,7 @@ export function MealManagementTab() {
                 <Button
                   id="tour-meal-add-btn"
                   icon={<Plus className="h-4 w-4" />}
-                  onClick={() => { 
-                    setMealName("");
-                    setGrams("");
-                    setCalories("");
-                    setEditingMeal(null);
-                    const defaults = getRealTimeMealDefaults();
-                    setCategory(defaults.category); 
-                    setMealTime(defaults.time); 
-                    setShowAddModal(true); 
-                  }}
+                  onClick={openNewMeal}
                 >
                   {t("meal.addMeal")}
                 </Button>

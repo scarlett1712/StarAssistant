@@ -30,9 +30,9 @@ export const TOAST_DURATION = { short: 3000, long: 4000 } as const;
 const DEFAULT_DURATION_MS = TOAST_DURATION.short;
 
 const toneStyles: Record<ToastTone, { box: string; icon: ReactNode }> = {
-  success: { box: "bg-primary-soft text-primary", icon: <CheckCircle2 className="h-5 w-5" /> },
+  success: { box: "bg-surface-accent text-fg-accent", icon: <CheckCircle2 className="h-5 w-5" /> },
   error: { box: "bg-red-50 text-danger", icon: <AlertCircle className="h-5 w-5" /> },
-  info: { box: "bg-primary-soft text-primary", icon: <Info className="h-5 w-5" /> },
+  info: { box: "bg-surface-accent text-fg-accent", icon: <Info className="h-5 w-5" /> },
 };
 
 /** Provide useToast throughout the app. Show toasts at bottom right above the mobile navigation and all modals. */
@@ -80,12 +80,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               initial={{ opacity: 0, y: 50, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.9 }}
-              className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-primary-line bg-white p-4 shadow-2xl backdrop-blur-md"
+              className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-edge-accent bg-surface p-4 shadow-2xl backdrop-blur-md"
             >
               <div className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-xl", toneStyles[toast.tone].box)}>
                 {toast.icon ?? toneStyles[toast.tone].icon}
               </div>
-              <p className="text-sm font-bold text-ink-strong">{toast.message}</p>
+              <p className="text-sm font-bold text-fg-strong">{toast.message}</p>
             </motion.div>
           ))}
         </AnimatePresence>

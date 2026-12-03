@@ -36,6 +36,7 @@ export function OnboardingTour({ pageKey, steps, onComplete }: OnboardingTourPro
   const userEmail = session?.user?.email || "";
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only values (mount flag, window size) cannot be read during server rendering
     setIsMounted(true);
     setWindowSize({ width: window.innerWidth, height: window.innerHeight });
 
@@ -71,6 +72,7 @@ export function OnboardingTour({ pageKey, steps, onComplete }: OnboardingTourPro
   // Track position of highlighted element
   useEffect(() => {
     if (!activeStep) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the highlight when no step is active
       setRect(null);
       return;
     }

@@ -27,10 +27,10 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
         <div className="mb-12 flex items-center justify-between px-2">
           {/* The brand is a name, not a section heading. As an h2 it came before the page's h1 in the outline. */}
           {!isCollapsed && (
-            <p className="text-2xl font-black tracking-tight text-primary transition-all">{tApp("name")}</p>
+            <p className="text-2xl font-black tracking-tight text-fg-accent transition-all">{tApp("name")}</p>
           )}
           {isCollapsed && (
-            <p aria-hidden="true" className="text-2xl font-black tracking-tight text-primary transition-all">{tShell("sidebar.collapsedLogo")}</p>
+            <p aria-hidden="true" className="text-2xl font-black tracking-tight text-fg-accent transition-all">{tShell("sidebar.collapsedLogo")}</p>
           )}
           <IconButton
             onClick={onToggle}
@@ -54,8 +54,8 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
                   isCollapsed ? "justify-center px-0" : "px-4"
                 } ${
                   isActive
-                    ? "bg-white text-primary shadow-sm"
-                    : "text-ink-muted hover:bg-white/50 hover:text-primary"
+                    ? "bg-surface text-fg-accent shadow-sm"
+                    : "text-fg-muted hover:bg-white/50 hover:text-fg-accent"
                 }`}
                 title={isCollapsed ? tShell(link.labelKey) : ""}
                 // A collapsed link shows only an icon, so give it a name. aria-current tells a screen reader which
@@ -63,7 +63,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
                 aria-label={isCollapsed ? tShell(link.labelKey) : undefined}
                 aria-current={isActive ? "page" : undefined}
               >
-                <Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${isActive ? "text-primary" : "text-ink-subtle group-hover:text-primary"}`} />
+                <Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${isActive ? "text-fg-accent" : "text-fg-subtle group-hover:text-fg-accent"}`} />
                 {!isCollapsed && <span>{tShell(link.labelKey)}</span>}
               </Link>
             );

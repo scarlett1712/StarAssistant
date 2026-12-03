@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
+import type { ProfileResponse } from "@/shared/client/apiTypes";
 import { useTranslations } from "next-intl";
 import { User as UserIcon } from "lucide-react";
 import { StarBackground } from "@/shared/ui/StarBackground";
@@ -47,7 +48,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => () => clearTimeout(pwCloseTimer.current), []);
   const pathname = usePathname();
   const [showProfile, setShowProfile] = useState(false);
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<ProfileResponse | null>(null);
 
   // Change Password state
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -130,18 +131,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .catch(() => undefined);
     }
   }, [userId]);
-  useEffect(() => {
-    if (profile) {
-      setEditForm({
-        name: session?.user?.name || "",
-        gender: profile.gender || "MALE",
-        age: profile.age ? String(profile.age) : "",
-        weight: profile.weightKg ? String(profile.weightKg) : "",
-        height: profile.heightCm ? String(profile.heightCm) : "",
-        activity: profile.activityLevel || "SEDENTARY",
-      });
-    }
-  }, [profile, session?.user?.name]);
+  // Refill the form when a new profile arrives or the name changes. Adjusting state while rendering, keyed on what it
+  // was filled from, avoids a second render pass through an effect.
+  const sessionName = session?.user?.name;
+  const [filledFrom, setFilledFrom] = useState<{ profile: ProfileResponse | null; name: string | null | undefined }>({ profile: null, name: undefined });
+  if (profile && (filledFrom.profile !== profile || filledFrom.name !== sessionName)) {
+    setFilledFrom({ profile, name: sessionName });
+    setEditForm({
+      name: sessionName || "",
+      gender: profile.gender || "MALE",
+      age: profile.age ? String(profile.age) : "",
+      weight: profile.weightKg ? String(profile.weightKg) : "",
+      height: profile.heightCm ? String(profile.heightCm) : "",
+      activity: profile.activityLevel || "SEDENTARY",
+    });
+  }
 
   useReminderPolling(userId ?? null);
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -191,11 +195,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Sidebar isCollapsed={isCollapsed} onToggle={() => setIsCollapsed(prev => !prev)} userAvatar={userAvatar} onProfile={() => setShowProfile(true)}
             onPassword={() => setShowChangePassword(true)} onSignOut={() => handleSignOut(ROUTES.login)} />
           {/* Main Content Area */}
-          <main id="main-content" tabIndex={-1} className={`outline-none flex-1 overflow-y-auto bg-primary-soft/30 p-3 sm:p-6 md:p-8 ${isKeyboardOpen ? "pb-4" : "pb-28 sm:pb-32"} md:pb-8 transition-all duration-300 flex flex-col overscroll-contain`}>
+          <main id="main-content" tabIndex={-1} className={`outline-none flex-1 overflow-y-auto bg-surface-accent/30 p-3 sm:p-6 md:p-8 ${isKeyboardOpen ? "pb-4" : "pb-28 sm:pb-32"} md:pb-8 transition-all duration-300 flex flex-col overscroll-contain`}>
             <div className={`mx-auto w-full flex-1 flex flex-col transition-all duration-300 ${isCollapsed ? "max-w-7xl" : "max-w-6xl"}`}>
 
               {/* Global Top Header Bar */}
-              <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-4 mb-4 md:mb-8 pt-[max(env(safe-area-inset-top),0.75rem)] md:pt-0 pb-3 md:pb-4 border-b border-purple-100/50 shrink-0">
+              <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-4 mb-4 md:mb-8 pt-[max(env(safe-area-inset-top),0.75rem)] md:pt-0 pb-3 md:pb-4 border-b border-edge-soft/50 shrink-0">
                 {/* When small or half screen: Title on row 1, Subtitle on row 2. When xl+ (full screen): Title and Subtitle inline on row 1 */}
                 <div className="flex flex-col xl:flex-row xl:items-baseline gap-0.5 xl:gap-2 min-w-0">
                   {/* The header title is the page's h1 only when the screen has no heading of its own. Diary and
@@ -208,7 +212,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <p className="text-xl sm:text-2xl font-black text-primary-ink capitalize tracking-tight shrink-0">{tApp("name")}</p>
                   )}
                   <span className="text-gray-300 hidden xl:inline">{tShell("header.separator")}</span>
-                  <p className="text-xs sm:text-sm text-gray-500 font-medium">
+                  <p className="text-xs sm:text-sm text-fg-muted font-medium">
                     {tShell(pageHeader?.subtitleKey ?? "header.subtitle.fallback")}
                   </p>
                 </div>
@@ -236,6 +240,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     aria-label={tShell("header.profileAria")}
                   >
                     {userAvatar ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- the avatar is a user-uploaded data URL, which next/image cannot optimise
                       <img src={userAvatar} alt={tShell("sidebar.avatarAlt")} className="h-full w-full object-cover" />
                     ) : (
                       <UserIcon className="h-5 w-5" />

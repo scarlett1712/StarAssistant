@@ -12,13 +12,13 @@ import { cn } from "./cn";
 
 /** Shared styles for input, select and textarea controls. */
 export const controlClasses =
-  "w-full rounded-xl border border-line bg-gray-50 px-4 py-3 text-sm font-bold text-ink-strong outline-none transition-colors " +
-  "placeholder:text-ink-subtle focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60";
+  "w-full rounded-xl border border-edge bg-surface-sunken px-4 py-3 text-sm font-bold text-fg-strong outline-none transition-colors " +
+  "placeholder:text-fg-subtle focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60";
 
 /** Small uppercase field label for use outside Field. */
 export function FieldLabel({ htmlFor, children, className }: { htmlFor?: string; children: ReactNode; className?: string }) {
   return (
-    <label htmlFor={htmlFor} className={cn("mb-1.5 block text-xs font-bold uppercase tracking-wider text-ink-subtle", className)}>
+    <label htmlFor={htmlFor} className={cn("mb-1.5 block text-xs font-bold uppercase tracking-wider text-fg-subtle", className)}>
       {children}
     </label>
   );
@@ -44,7 +44,7 @@ export function Field({ label, children, hint, error, className }: FieldProps) {
       {error ? (
         <p className="mt-1 text-xs font-bold text-danger">{error}</p>
       ) : (
-        hint && <p className="mt-1 text-xs text-ink-muted">{hint}</p>
+        hint && <p className="mt-1 text-xs text-fg-muted">{hint}</p>
       )}
     </div>
   );

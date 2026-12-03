@@ -1,5 +1,5 @@
 import { useSession } from "next-auth/react";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useToast } from "@/shared/ui/components";
 import { API_ROUTES } from "@/shared/config/routes";
@@ -14,16 +14,12 @@ export function useAvatarUpload(profileImage?: string | null) {
   const toast = useToast();
   const { data: session, update: updateSession } = useSession();
   // Avatar states & file handler
-  const [userAvatar, setUserAvatar] = useState<string | null>(null);
+  // The avatar the user just uploaded. It shows at once, before the profile and session catch up.
+  const [uploadedAvatar, setUploadedAvatar] = useState<string | null>(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
-  useEffect(() => {
-    if (profileImage) {
-      setUserAvatar(profileImage);
-    } else if (session?.user?.image) {
-      setUserAvatar(session.user.image);
-    }
-  }, [profileImage, session?.user?.image]);
+  // Derived during render: the newest of an upload, the profile image and the session image.
+  const userAvatar = uploadedAvatar || profileImage || session?.user?.image || null;
 
   const handleAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -37,7 +33,7 @@ export function useAvatarUpload(profileImage?: string | null) {
     setIsUploadingAvatar(true);
     try {
       const base64Data = await resizeImageToDataUrl(file, AVATAR_MAX_PX, AVATAR_JPEG_QUALITY);
-      setUserAvatar(base64Data);
+      setUploadedAvatar(base64Data);
       await apiRequest(API_ROUTES.profile, { method: "POST", body: { image: base64Data } });
       toast.success(tShell("avatar.updated"));
       await updateSession?.();

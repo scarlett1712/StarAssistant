@@ -1,4 +1,4 @@
-import { colors } from "./tokens";
+export { defaultColors } from "@/shared/domain/defaultColors";
 
 /**
  * User-selectable colors for tags, accounts, categories and sticky notes. These values are persisted to the database,
@@ -37,9 +37,5 @@ export const pastelColors = [
 /** Default yellow shades for sticky notes. Other colors count as custom. */
 export const defaultNoteYellows = ["#fcd34d", "#fdfd96", "#fef3c7"];
 
-/** Default colors for new tags, accounts, categories, events and sticky notes. */
-export const defaultColors = {
-  tag: colors.primary,
-  event: colors.primaryHover,
-  note: colors.note,
-};
+/* defaultColors is defined in shared/domain/defaultColors.ts, so domain and application code can use it without
+   depending on the theme. It is re-exported at the top of this file. */

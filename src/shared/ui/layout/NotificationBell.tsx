@@ -27,7 +27,7 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
         aria-haspopup="dialog"
         // The count is part of the name. A visible badge that a screen reader never announced was invisible to it.
         aria-label={unreadCount > 0 ? tShell("notifications.ariaWithCount", { count: String(unreadCount) }) : tShell("notifications.aria")}
-        className="relative rounded-full bg-white p-2 text-ink-muted shadow-sm hover:text-primary border border-purple-100 hover:bg-primary-soft transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action"
+        className="relative rounded-full bg-surface p-2 text-fg-muted shadow-sm hover:text-fg-accent border border-edge-soft hover:bg-surface-accent transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action"
       >
         <Bell aria-hidden="true" className="h-4.5 w-4.5" />
         {unreadCount > 0 && (
@@ -42,15 +42,15 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
             <div
               role="region"
               aria-label={tShell("notifications.title")}
-              className="absolute right-0 top-full mt-2 w-[calc(100vw-3rem)] max-w-xs sm:w-80 overflow-hidden rounded-3xl border border-purple-100 bg-white/95 p-4 shadow-2xl backdrop-blur-md z-[200]"
+              className="absolute right-0 top-full mt-2 w-[calc(100vw-3rem)] max-w-xs sm:w-80 overflow-hidden rounded-3xl border border-edge-soft bg-surface/95 p-4 shadow-2xl backdrop-blur-md z-[200]"
             >
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2 mb-3">
-                <p className="text-sm font-black text-gray-800">{tShell("notifications.title")}</p>
+              <div className="flex items-center justify-between border-b border-edge-soft pb-2 mb-3">
+                <p className="text-sm font-black text-fg-strong">{tShell("notifications.title")}</p>
                 <div className="flex gap-2">
                   {notifications.filter(n => !n.read).length > 0 && (
                     <button
                       onClick={markAllAsRead}
-                      className="text-2xs font-bold text-primary hover:underline"
+                      className="text-2xs font-bold text-fg-accent hover:underline"
                     >
                       {tShell("notifications.markAllRead")}
                     </button>
@@ -66,7 +66,7 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
 
               <div className="max-h-64 overflow-y-auto space-y-2 scrollbar-thin">
                 {notifications.length === 0 ? (
-                  <p className="text-xs text-ink-muted text-center py-6">{tShell("notifications.empty")}</p>
+                  <p className="text-xs text-fg-muted text-center py-6">{tShell("notifications.empty")}</p>
                 ) : (
                   notifications.map((n) => (
                     // A button, so it can be focused and activated with Enter or Space. It was a div with a click
@@ -78,15 +78,15 @@ export function NotificationBell({ deviceNotifications }: NotificationBellProps)
                       aria-label={n.read ? undefined : `${tShell("notifications.unread")}: ${n.title}. ${n.message}`}
                       className={`block w-full p-3 rounded-2xl border transition-all text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-action ${
                         n.read
-                          ? "bg-gray-50/50 border-gray-100/50 text-gray-500"
-                          : "bg-purple-50/30 border-purple-100/50 text-gray-800 hover:bg-purple-50/50"
+                          ? "bg-surface-sunken/50 border-edge-soft/50 text-fg-muted"
+                          : "bg-surface-accent/30 border-edge-soft/50 text-fg-strong hover:bg-surface-accent/50"
                       }`}
                     >
                       <div className="flex justify-between items-start gap-2">
-                        <span className="text-caption font-black text-primary">
+                        <span className="text-caption font-black text-fg-accent">
                           {n.title}
                         </span>
-                        <span className="text-3xs text-ink-muted shrink-0 mt-0.5">{n.timestamp}</span>
+                        <span className="text-3xs text-fg-muted shrink-0 mt-0.5">{n.timestamp}</span>
                       </div>
                       <p className="text-xs font-bold mt-1 line-clamp-2 leading-relaxed">{n.message}</p>
                     </button>

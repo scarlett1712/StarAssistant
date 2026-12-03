@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { format, addMonths, subMonths, startOfMonth, endOfMonth } from "date-fns";
 import { fetchWithCache } from "@/shared/client/cacheSync";
 import { isAbortError } from "@/shared/client/api";
@@ -6,6 +6,13 @@ import { Tag, CalendarItem } from "@/features/calendar/presentation/types";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { useDataSync, useLatestRequest } from "@/shared/client/hooks";
 import { applyTagOverrides, readTagOverrides } from "@/features/calendar/presentation/tagOverrides";
+
+/** A task as /api/tasks returns it. The calendar shows tasks as items, so the event-only fields are optional here. */
+type TaskRow = Omit<CalendarItem, "startAt" | "endAt" | "allDay" | "notification"> & {
+  createdAt: string;
+  allDay?: boolean;
+  notification?: boolean;
+};
 
 export function useCalendarData(currentDate: Date) {
   const [items, setItems] = useState<CalendarItem[]>([]);
@@ -28,28 +35,30 @@ export function useCalendarData(currentDate: Date) {
       const endRange = endOfMonth(addMonths(currentDate, 4)).toISOString();
       const calUrl = withQuery(API_ROUTES.calendar, { start: startRange, end: endRange });
 
-      const updateItems = (calList: any[], taskList: any[]) => {
-        const formattedTasks = (taskList || []).map((task: any) => ({
+      const updateItems = (calList: CalendarItem[], taskList: TaskRow[]) => {
+        const formattedTasks: CalendarItem[] = taskList.map((task) => ({
           ...task,
+          allDay: task.allDay ?? false,
+          notification: task.notification ?? false,
           isTask: true,
           startAt: task.dueAt || task.createdAt,
           endAt: task.dueAt || task.createdAt,
-          tagId: task.tagId || null
+          tagId: task.tagId || null,
         }));
-        setItems([...(calList || []), ...formattedTasks]);
+        setItems([...calList, ...formattedTasks]);
       };
 
-      let currentCal: any[] = [];
-      let currentTasks: any[] = [];
+      let currentCal: CalendarItem[] = [];
+      let currentTasks: TaskRow[] = [];
 
-      fetchWithCache<any[]>(calUrl, { signal }, {
+      fetchWithCache<CalendarItem[]>(calUrl, { signal }, {
         onData: (data) => {
           currentCal = data || [];
           updateItems(currentCal, currentTasks);
         },
       }).catch(ignoreAbort);
 
-      fetchWithCache<any[]>(withQuery(API_ROUTES.tasks, { start: startRange, end: endRange }), { signal }, {
+      fetchWithCache<TaskRow[]>(withQuery(API_ROUTES.tasks, { start: startRange, end: endRange }), { signal }, {
         onData: (data) => {
           currentTasks = data || [];
           updateItems(currentCal, currentTasks);
@@ -63,8 +72,9 @@ export function useCalendarData(currentDate: Date) {
 
   // Reload when the visible month changes. The loaded range already covers several months around it.
   const loadedMonth = format(currentDate, "yyyy-MM");
+  const loadOnMonthChange = useEffectEvent(() => loadData());
   useEffect(() => {
-    loadData();
+    loadOnMonthChange();
   }, [loadedMonth]);
 
   useDataSync(() => loadData(), { domains: ["calendar", "tasks", "tags"] });

@@ -7,9 +7,9 @@ import { API_ROUTES } from "@/shared/config/routes";
 import { ApiError } from "./api";
 import { STORAGE_KEYS } from "./storageKeys";
 
-const memoryCache = new Map<string, { data: any; timestamp: number }>();
+const memoryCache = new Map<string, { data: unknown; timestamp: number }>();
 
-export function getCachedData<T = any>(key: string): T | null {
+export function getCachedData<T = unknown>(key: string): T | null {
   if (memoryCache.has(key)) {
     return memoryCache.get(key)!.data as T;
   }
@@ -28,7 +28,7 @@ export function getCachedData<T = any>(key: string): T | null {
   return null;
 }
 
-export function setCachedData<T = any>(key: string, data: T) {
+export function setCachedData<T = unknown>(key: string, data: T) {
   const timestamp = Date.now();
   memoryCache.set(key, { data, timestamp });
   if (typeof window !== "undefined") {

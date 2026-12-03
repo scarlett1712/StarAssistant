@@ -1,6 +1,7 @@
 import type { TourStep } from "@/shared/ui/OnboardingTour";
 import { HOUR_ROW_PX } from "./timeGrid";
 import type { useTranslations } from "next-intl";
+import type { CalendarItem } from "@/features/calendar/presentation/types";
 
 /** Calendar tour steps. The translator uses the calendar namespace. */
 export const getCalendarSteps = (t: ReturnType<typeof useTranslations<"calendar">>): TourStep[] => [
@@ -41,7 +42,7 @@ export interface EventLayout {
 export const DEFAULT_EVENT_LAYOUT: EventLayout = { left: "0%", width: "98%", top: 0, height: HOUR_ROW_PX, visible: true };
 
 // Helper function to calculate side-by-side positioning for overlapping events
-export const getEventLayoutStyles = (dayItems: any[], day: Date, hiddenHours: number[] = []) => {
+export const getEventLayoutStyles = (dayItems: CalendarItem[], day: Date, hiddenHours: number[] = []) => {
   // 1. Map each item to its start and end hour
   const itemsWithHours = dayItems.map(item => {
     const start = new Date(item.startAt);

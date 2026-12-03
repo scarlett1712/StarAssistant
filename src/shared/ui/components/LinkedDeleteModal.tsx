@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
@@ -32,9 +32,12 @@ export function LinkedDeleteModal({
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
+  // Start every opening with nothing selected. Adjusting state while rendering avoids a frame showing the last selection.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
     if (open) setSelected(new Set());
-  }, [open]);
+  }
 
   const toggle = (key: string) => {
     setSelected((prev) => {

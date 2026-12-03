@@ -6,6 +6,11 @@ import { Share, X, Smartphone } from "lucide-react";
 import { IconButton } from "@/shared/ui/components";
 import { STORAGE_KEYS } from "@/shared/client/storageKeys";
 
+/** Safari on iOS reports an installed home-screen app through this non-standard flag. */
+interface NavigatorWithStandalone extends Navigator {
+  standalone?: boolean;
+}
+
 export function PWAInstallPrompt() {
   const tShell = useTranslations("shell");
   const tc = useTranslations("common");
@@ -16,7 +21,7 @@ export function PWAInstallPrompt() {
     // Check if already in standalone mode (installed app)
     const isStandalone =
       window.matchMedia("(display-mode: standalone)").matches ||
-      (window.navigator as any).standalone === true;
+      (window.navigator as NavigatorWithStandalone).standalone === true;
 
     if (isStandalone) {
       return;
@@ -34,9 +39,11 @@ export function PWAInstallPrompt() {
     const isMobileDevice = isIosDevice || /android/.test(ua);
 
     if (isMobileDevice) {
-      setIsIOS(isIosDevice);
       // Small delay before showing so page loads smoothly
-      const timer = setTimeout(() => setShowPrompt(true), 2000);
+      const timer = setTimeout(() => {
+        setIsIOS(isIosDevice);
+        setShowPrompt(true);
+      }, 2000);
       return () => clearTimeout(timer);
     }
   }, []);

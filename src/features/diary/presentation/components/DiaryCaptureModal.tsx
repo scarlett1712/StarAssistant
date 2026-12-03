@@ -1,48 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { format } from "date-fns";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Camera, ImagePlus, RefreshCw, RotateCcw, UtensilsCrossed, Wallet, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { notifyDataChanged } from "@/shared/client/cacheSync";
 import { resizeImageToDataUrl } from "@/shared/client/image";
-import { MEAL_CATEGORIES, MEAL_CATEGORY_KEYS, defaultMealTime, mealCategoryForHour } from "@/features/nutrition/domain/mealCategories";
-import { fromDateInputValue, toDateInputValue } from "@/shared/domain/time";
+import { MEAL_CATEGORIES, MEAL_CATEGORY_KEYS } from "@/features/nutrition/domain/mealCategories";
 import { AccountSelect } from "@/features/budget/presentation/components/AccountSelect";
 import { CategorySelect } from "@/features/budget/presentation/components/CategorySelect";
 import { TransactionTypeSelector } from "@/features/budget/presentation/components/TransactionTypeSelector";
-import type { Account, Category, Transaction, TransactionType } from "@/features/budget/presentation/types";
+import type { Account, Category, Transaction } from "@/features/budget/presentation/types";
 import { formatShortCurrencyTag, toLocalDateKey } from "@/features/diary/domain/diaryDate";
 import { Button, Field, Modal, SegmentedControl, TextInput, useToast } from "@/shared/ui/components";
 import type { DiaryPhoto } from "../types";
-
-interface RecentMeal {
-  id: string;
-  mealName: string;
-  calories: number;
-  grams: number;
-  note: string | null;
-}
-
-interface PendingNewMeal {
-  mealName: string;
-  grams: number;
-  calories: number;
-  note: string;
-  eatenAt: string;
-}
-
-interface PendingNewTransaction {
-  amount: number;
-  type: TransactionType;
-  categoryId: string | null;
-  fromAccountId: string | null;
-  toAccountId: string | null;
-  note: string | null;
-  occurredAt: string;
-}
+import {
+  buildPhotoPayload,
+  diaryCaptureReducer,
+  setField,
+  initialDiaryCaptureState,
+  type DiaryCaptureState,
+  type RecentMeal,
+} from "../diaryCaptureState";
+import { PHOTO_JPEG_QUALITY, PHOTO_MAX_PX, useCameraStream } from "../useCameraStream";
 
 interface DiaryCaptureModalProps {
   open: boolean;
@@ -51,51 +32,28 @@ interface DiaryCaptureModalProps {
   onSaved: (photo: DiaryPhoto) => void;
 }
 
-const PHOTO_MAX_PX = 960;
-const PHOTO_JPEG_QUALITY = 0.82;
-
 export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCaptureModalProps) {
   const t = useTranslations("diary.camera");
   const tc = useTranslations("common");
   const tBudget = useTranslations("budget");
   const toast = useToast();
 
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
-  const [cameraError, setCameraError] = useState(false);
-  const [imageData, setImageData] = useState<string | null>(null);
-  const [caption, setCaption] = useState("");
+  const [state, dispatch] = useReducer(diaryCaptureReducer, undefined, () => initialDiaryCaptureState(new Date()));
+  const {
+    imageData, caption, activePanel, mealMode, txMode,
+    linkedMeal, pendingNewMeal, linkedTx, pendingNewTx,
+    mealName, mealCategory, mealTime, mealGrams, mealCalories,
+    txType, txAmount, txFromAccountId, txToAccountId, txCategoryId, txDate, txNote, txMenu,
+  } = state;
+  /** Set one field of the dialog's state. */
+  const set = <K extends keyof DiaryCaptureState>(field: K, value: DiaryCaptureState[K]) => dispatch(setField(field, value));
+
   const [isSaving, setIsSaving] = useState(false);
 
-  const [activePanel, setActivePanel] = useState<"meal" | "budget" | null>(null);
-  const [mealMode, setMealMode] = useState<"new" | "existing">("new");
-  const [txMode, setTxMode] = useState<"new" | "existing">("new");
-
-  // Linked existing OR pending new (only persisted when Save Photo is clicked)
-  const [linkedMeal, setLinkedMeal] = useState<RecentMeal | null>(null);
-  const [pendingNewMeal, setPendingNewMeal] = useState<PendingNewMeal | null>(null);
-  const [linkedTx, setLinkedTx] = useState<Transaction | null>(null);
-  const [pendingNewTx, setPendingNewTx] = useState<PendingNewTransaction | null>(null);
-
-  // Inline Meal form state (matches QuickMealModal)
-  const [mealName, setMealName] = useState("");
-  const [mealCategory, setMealCategory] = useState<string>(() => mealCategoryForHour(new Date().getHours()));
-  const [mealTime, setMealTime] = useState(() => format(new Date(), "HH:mm"));
-  const [mealGrams, setMealGrams] = useState("");
-  const [mealCalories, setMealCalories] = useState("");
-
-  // Inline Transaction form state (matches TransactionFormModal)
-  const [txType, setTxType] = useState<TransactionType>("EXPENSE");
-  const [txAmount, setTxAmount] = useState("");
-  const [txFromAccountId, setTxFromAccountId] = useState("");
-  const [txToAccountId, setTxToAccountId] = useState("");
-  const [txCategoryId, setTxCategoryId] = useState("");
-  const [txDate, setTxDate] = useState(() => toDateInputValue(new Date()));
-  const [txNote, setTxNote] = useState("");
-  const [txMenu, setTxMenu] = useState<"category" | "from" | "to" | null>(null);
+  // The camera runs while the dialog is open and no photo has been taken yet.
+  const { videoRef, facingMode, cameraError, switchCamera, takePhoto, stopCamera } = useCameraStream({ active: open && !imageData });
 
   // Recent items & budget metadata
   const [recentMeals, setRecentMeals] = useState<RecentMeal[]>([]);
@@ -103,18 +61,8 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
 
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-  };
-
   useEffect(() => {
-    if (!open) {
-      stopCamera();
-      return;
-    }
+    if (!open) return;
 
     const now = new Date();
     apiRequest<RecentMeal[]>(API_ROUTES.meals.root)
@@ -128,94 +76,24 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
     }>(withQuery(API_ROUTES.budget.root, { year: now.getFullYear(), month: now.getMonth() + 1 }))
       .then((data) => {
         const accs = data.accounts ?? [];
-        const cats = data.categories ?? [];
         setAccounts(accs);
-        setCategories(cats);
+        setCategories(data.categories ?? []);
         setRecentTxs((data.transactions ?? []).slice(0, 15));
-        if (accs[0]?.id) {
-          setTxFromAccountId((prev) => prev || accs[0].id);
-          setTxToAccountId((prev) => prev || (accs[1]?.id ?? accs[0].id));
-        }
+        dispatch({ type: "seedAccounts", accounts: accs });
       })
       .catch(() => undefined);
-
-    return () => stopCamera();
   }, [open]);
-
-  useEffect(() => {
-    if (!open || imageData) {
-      stopCamera();
-      return;
-    }
-    let cancelled = false;
-    async function startCamera() {
-      stopCamera();
-      if (!navigator.mediaDevices?.getUserMedia) {
-        if (!cancelled) setCameraError(true);
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode },
-          audio: false,
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((tr) => tr.stop());
-          return;
-        }
-        streamRef.current = stream;
-        setCameraError(false);
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      } catch {
-        if (!cancelled) setCameraError(true);
-      }
-    }
-    void startCamera();
-    return () => {
-      cancelled = true;
-      stopCamera();
-    };
-  }, [open, imageData, facingMode]);
-
-  const resetForm = () => {
-    setImageData(null);
-    setCaption("");
-    setActivePanel(null);
-    setLinkedMeal(null);
-    setPendingNewMeal(null);
-    setLinkedTx(null);
-    setPendingNewTx(null);
-    setMealName("");
-    setMealGrams("");
-    setMealCalories("");
-    setTxAmount("");
-    setTxNote("");
-    setTxMenu(null);
-  };
 
   const handleClose = () => {
     stopCamera();
-    resetForm();
+    dispatch({ type: "reset" });
     onClose();
   };
 
   const handleTakePhoto = () => {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
-    const scale = Math.min(1, PHOTO_MAX_PX / Math.max(video.videoWidth, video.videoHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    if (facingMode === "user") {
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    setImageData(canvas.toDataURL("image/jpeg", PHOTO_JPEG_QUALITY));
+    const photo = takePhoto();
+    if (!photo) return;
+    set("imageData", photo);
     stopCamera();
   };
 
@@ -225,44 +103,15 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
     if (!file || !file.type.startsWith("image/")) return;
     try {
       const compressed = await resizeImageToDataUrl(file, PHOTO_MAX_PX, PHOTO_JPEG_QUALITY);
-      setImageData(compressed);
+      set("imageData", compressed);
       stopCamera();
     } catch {
       toast.error(t("photoSaveFailed"));
     }
   };
 
-  const applyPendingMeal = () => {
-    if (!mealName.trim()) return;
-    const eatenAt = new Date();
-    const [h, m] = (mealTime || "07:00").split(":");
-    eatenAt.setHours(Number(h), Number(m), 0, 0);
-    setLinkedMeal(null);
-    setPendingNewMeal({
-      mealName: mealName.trim(),
-      grams: mealGrams === "" ? 0 : Math.max(0, Number(mealGrams)),
-      calories: mealCalories === "" ? 0 : Math.max(0, Math.round(Number(mealCalories))),
-      note: mealCategory,
-      eatenAt: eatenAt.toISOString(),
-    });
-    setActivePanel(null);
-  };
-
-  const applyPendingTx = () => {
-    const amount = Number(txAmount);
-    if (!Number.isFinite(amount) || amount <= 0) return;
-    setLinkedTx(null);
-    setPendingNewTx({
-      amount,
-      type: txType,
-      categoryId: txType !== "TRANSFER" ? txCategoryId || null : null,
-      fromAccountId: txType !== "INCOME" ? txFromAccountId || null : null,
-      toAccountId: txType !== "EXPENSE" ? txToAccountId || null : null,
-      note: txNote.trim() || null,
-      occurredAt: fromDateInputValue(txDate, new Date()).toISOString(),
-    });
-    setActivePanel(null);
-  };
+  const applyPendingMeal = () => dispatch({ type: "applyMeal", now: new Date() });
+  const applyPendingTx = () => dispatch({ type: "applyTx", now: new Date() });
 
   const handleSave = async () => {
     if (!imageData || isSaving) return;
@@ -271,15 +120,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
       const targetDateKey = dateKey || toLocalDateKey(new Date());
       const saved = await apiRequest<DiaryPhoto>(API_ROUTES.diary.photos, {
         method: "POST",
-        body: {
-          imageData,
-          caption: caption.trim() || null,
-          dateKey: targetDateKey,
-          mealId: linkedMeal?.id ?? null,
-          newMeal: pendingNewMeal ?? null,
-          transactionId: linkedTx?.id ?? null,
-          newTransaction: pendingNewTx ?? null,
-        },
+        body: buildPhotoPayload(state, targetDateKey),
       });
       notifyDataChanged("diary");
       if (pendingNewMeal) notifyDataChanged("meals");
@@ -359,7 +200,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                 <input
                   type="text"
                   value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
+                  onChange={(e) => set("caption", e.target.value)}
                   maxLength={200}
                   placeholder={t("captionPlaceholder")}
                   className="w-full rounded-full bg-black/55 px-4 py-2 text-center text-sm font-semibold text-white placeholder:text-white/70 backdrop-blur-md outline-none ring-1 ring-white/25 focus:ring-primary"
@@ -402,7 +243,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                   variant="secondary"
                   size="sm"
                   icon={<RefreshCw className="h-4 w-4" />}
-                  onClick={() => setFacingMode((m) => (m === "user" ? "environment" : "user"))}
+                  onClick={switchCamera}
                 >
                   {t("switchCamera")}
                 </Button>
@@ -419,7 +260,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setActivePanel((p) => (p === "meal" ? null : "meal"))}
+                  onClick={() => dispatch({ type: "togglePanel", panel: "meal" })}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                     linkedMeal || pendingNewMeal || activePanel === "meal"
                       ? "bg-primary text-white shadow-sm"
@@ -431,7 +272,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActivePanel((p) => (p === "budget" ? null : "budget"))}
+                  onClick={() => dispatch({ type: "togglePanel", panel: "budget" })}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                     linkedTx || pendingNewTx || activePanel === "budget"
                       ? "bg-primary text-white shadow-sm"
@@ -442,7 +283,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                   {t("addBudget")}
                 </button>
               </div>
-              <Button variant="ghost" size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setImageData(null)}>
+              <Button variant="ghost" size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => set("imageData", null)}>
                 {t("retake")}
               </Button>
             </div>
@@ -455,10 +296,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                   {(linkedMeal || pendingNewMeal) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setLinkedMeal(null);
-                        setPendingNewMeal(null);
-                      }}
+                      onClick={() => dispatch({ type: "removeMealLink" })}
                       className="inline-flex items-center gap-1 text-2xs font-bold text-danger"
                     >
                       <X className="h-3 w-3" /> {t("removeLink")}
@@ -472,40 +310,37 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                     { value: "existing", label: t("modeExisting") },
                   ]}
                   value={mealMode}
-                  onChange={setMealMode}
+                  onChange={(mode) => set("mealMode", mode)}
                 />
                 {mealMode === "new" ? (
                   <div className="space-y-3">
                     <TextInput
                       placeholder={tc("mealForm.namePlaceholder")}
                       value={mealName}
-                      onChange={(e) => setMealName(e.target.value)}
+                      onChange={(e) => set("mealName", e.target.value)}
                     />
                     <SegmentedControl
                       size="sm"
                       options={mealCategoryOptions}
                       value={mealCategory}
-                      onChange={(cat) => {
-                        setMealCategory(cat);
-                        setMealTime(defaultMealTime(cat));
-                      }}
+                      onChange={(category) => dispatch({ type: "selectMealCategory", category })}
                     />
                     <Field label={tc("mealForm.eatenAt")}>
-                      <TextInput type="time" value={mealTime} onChange={(e) => setMealTime(e.target.value)} />
+                      <TextInput type="time" value={mealTime} onChange={(e) => set("mealTime", e.target.value)} />
                     </Field>
                     <div className="flex gap-2">
                       <TextInput
                         type="number"
                         placeholder={tc("mealForm.grams")}
                         value={mealGrams}
-                        onChange={(e) => setMealGrams(e.target.value)}
+                        onChange={(e) => set("mealGrams", e.target.value)}
                         className="w-1/2"
                       />
                       <TextInput
                         type="number"
                         placeholder={tc("mealForm.calories")}
                         value={mealCalories}
-                        onChange={(e) => setMealCalories(e.target.value)}
+                        onChange={(e) => set("mealCalories", e.target.value)}
                         className="w-1/2"
                       />
                     </div>
@@ -521,11 +356,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => {
-                          setPendingNewMeal(null);
-                          setLinkedMeal(m);
-                          setActivePanel(null);
-                        }}
+                        onClick={() => dispatch({ type: "linkMeal", meal: m })}
                         className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition ${
                           linkedMeal?.id === m.id ? "bg-primary-soft ring-1 ring-primary" : "bg-white hover:bg-primary-soft"
                         }`}
@@ -547,10 +378,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                   {(linkedTx || pendingNewTx) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setLinkedTx(null);
-                        setPendingNewTx(null);
-                      }}
+                      onClick={() => dispatch({ type: "removeTxLink" })}
                       className="inline-flex items-center gap-1 text-2xs font-bold text-danger"
                     >
                       <X className="h-3 w-3" /> {t("removeLink")}
@@ -564,24 +392,20 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                     { value: "existing", label: t("modeExisting") },
                   ]}
                   value={txMode}
-                  onChange={setTxMode}
+                  onChange={(mode) => set("txMode", mode)}
                 />
                 {txMode === "new" ? (
                   <div className="space-y-3">
                     <TransactionTypeSelector
                       value={txType}
-                      onChange={(nextType) => {
-                        setTxType(nextType);
-                        setTxCategoryId("");
-                        setTxMenu(null);
-                      }}
+                      onChange={(nextType) => dispatch({ type: "changeTxType", txType: nextType })}
                     />
                     <Field label={tBudget("transactionModal.amount")}>
                       <TextInput
                         type="number"
                         placeholder="0"
                         value={txAmount}
-                        onChange={(e) => setTxAmount(e.target.value)}
+                        onChange={(e) => set("txAmount", e.target.value)}
                       />
                     </Field>
                     {txType !== "TRANSFER" && (
@@ -590,11 +414,8 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                           categories={filteredCategories}
                           value={txCategoryId}
                           open={txMenu === "category"}
-                          onOpenChange={(isOpen) => setTxMenu(isOpen ? "category" : null)}
-                          onChange={(id) => {
-                            setTxCategoryId(id);
-                            setTxMenu(null);
-                          }}
+                          onOpenChange={(isOpen) => set("txMenu", isOpen ? "category" : null)}
+                          onChange={(id) => dispatch({ type: "pickTxOption", field: "txCategoryId", id })}
                         />
                       </Field>
                     )}
@@ -605,11 +426,8 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                             accounts={accounts}
                             value={txFromAccountId}
                             open={txMenu === "from"}
-                            onOpenChange={(isOpen) => setTxMenu(isOpen ? "from" : null)}
-                            onChange={(id) => {
-                              setTxFromAccountId(id);
-                              setTxMenu(null);
-                            }}
+                            onOpenChange={(isOpen) => set("txMenu", isOpen ? "from" : null)}
+                            onChange={(id) => dispatch({ type: "pickTxOption", field: "txFromAccountId", id })}
                           />
                         </Field>
                       )}
@@ -619,23 +437,20 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                             accounts={accounts}
                             value={txToAccountId}
                             open={txMenu === "to"}
-                            onOpenChange={(isOpen) => setTxMenu(isOpen ? "to" : null)}
-                            onChange={(id) => {
-                              setTxToAccountId(id);
-                              setTxMenu(null);
-                            }}
+                            onOpenChange={(isOpen) => set("txMenu", isOpen ? "to" : null)}
+                            onChange={(id) => dispatch({ type: "pickTxOption", field: "txToAccountId", id })}
                           />
                         </Field>
                       )}
                     </div>
                     <Field label={tBudget("transactionModal.time")}>
-                      <TextInput type="date" value={txDate} onChange={(e) => setTxDate(e.target.value)} />
+                      <TextInput type="date" value={txDate} onChange={(e) => set("txDate", e.target.value)} />
                     </Field>
                     <Field label={tBudget("transactionModal.note")}>
                       <TextInput
                         placeholder={tc("budget.notePlaceholder")}
                         value={txNote}
-                        onChange={(e) => setTxNote(e.target.value)}
+                        onChange={(e) => set("txNote", e.target.value)}
                       />
                     </Field>
                     <Button size="sm" fullWidth onClick={applyPendingTx} disabled={!txAmount || Number(txAmount) <= 0}>
@@ -650,11 +465,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                       <button
                         key={tx.id}
                         type="button"
-                        onClick={() => {
-                          setPendingNewTx(null);
-                          setLinkedTx(tx);
-                          setActivePanel(null);
-                        }}
+                        onClick={() => dispatch({ type: "linkTx", tx })}
                         className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition ${
                           linkedTx?.id === tx.id ? "bg-primary-soft ring-1 ring-primary" : "bg-white hover:bg-primary-soft"
                         }`}

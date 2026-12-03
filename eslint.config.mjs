@@ -63,7 +63,7 @@ function designTokenRules() {
     { selector: `TemplateLiteral > TemplateElement:first-child[value.raw=/${routeLiteral}/]`, message: routeMessage },
   );
   const ignores = [
-    "src/shared/theme/**", "src/shared/infrastructure/email.ts", "**/*.test.ts", "**/*.test.tsx",
+    "src/shared/theme/**", "src/shared/domain/defaultColors.ts", "src/shared/infrastructure/email.ts", "**/*.test.ts", "**/*.test.tsx",
     "src/shared/config/routes.ts",
     // Next.js requires a literal config.matcher for static analysis.
     "src/proxy.ts",
@@ -103,7 +103,24 @@ function architectureRules() {
     group: ["**/infrastructure/**", "**/application/*UseCases", "**/application/*UseCases.ts"],
     message: "Code giao diện (client) gọi API qua fetch, không import use case/infrastructure phía server.",
   };
+  const noTheme = {
+    group: ["@/shared/theme", "@/shared/theme/*", "@/shared/theme/**"],
+    message: "domain/application không được phụ thuộc vào giao diện. Màu mặc định lưu vào database nằm ở @/shared/domain/defaultColors.",
+  };
+  const noCrossFeature = {
+    group: ["@/features/*", "@/features/**"],
+    message: "Không import chéo giữa các feature ở domain/application. Đưa phần dùng chung vào src/shared, hoặc thêm ngoại lệ có chủ đích trong CROSS_FEATURE_APPLICATION.",
+  };
+  const FEATURES = ["auth", "budget", "calendar", "chat", "dashboard", "diary", "health", "notifications", "nutrition", "profile", "search", "settings", "tasks", "water"];
+  /** A feature's own files may import each other through the alias; only other features are flagged. */
+  const otherFeatures = (self) => ({
+    group: ["@/features/*/presentation/**", `!@/features/${self}/presentation/**`],
+    message: "Component dùng chung giữa các feature nên chuyển vào src/shared/ui (hiện chỉ cảnh báo).",
+  });
   const rule = (...patterns) => ["error", { patterns }];
+  // Features whose use cases deliberately call other features' use cases: the assistant's tools (chat),
+  // a diary entry that also creates a meal or transaction (diary), and recalculating the water goal (profile).
+  const CROSS_FEATURE_APPLICATION = ["chat", "diary", "profile"];
   const tests = ["**/*.test.ts", "**/*.test.tsx"];
 
   return [
@@ -112,15 +129,22 @@ function architectureRules() {
     { files: ["src/shared/**/*.{ts,tsx}"], ignores: ["src/shared/infrastructure/**", ...tests],
       rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, sharedIsFeatureAgnostic) } },
     { files: ["src/features/*/application/**"], ignores: tests,
-      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation) } },
+      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, noTheme, noCrossFeature) } },
+    { files: CROSS_FEATURE_APPLICATION.map((f) => `src/features/${f}/application/**`), ignores: tests,
+      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, noTheme) } },
     { files: ["src/shared/application/**"], ignores: tests,
-      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, sharedIsFeatureAgnostic) } },
+      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, noTheme, sharedIsFeatureAgnostic) } },
     { files: ["src/features/*/domain/**"], ignores: tests,
-      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, domainIsPure) } },
+      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, domainIsPure, noTheme, noCrossFeature) } },
     { files: ["src/shared/domain/**"], ignores: tests,
-      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, domainIsPure, sharedIsFeatureAgnostic) } },
+      rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, noPresentation, domainIsPure, noTheme, sharedIsFeatureAgnostic) } },
     { files: ["src/features/*/presentation/**/*.tsx", "src/features/*/presentation/*.ts"], ignores: tests,
       rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, clientIsNotServer) } },
+    // A second rule name, so the cross-feature check can be a warning while the rule above stays an error.
+    ...FEATURES.map((f) => ({
+      files: [`src/features/${f}/presentation/**/*.{ts,tsx}`], ignores: tests,
+      rules: { "@typescript-eslint/no-restricted-imports": ["warn", { patterns: [otherFeatures(f)] }] },
+    })),
     { files: ["src/shared/ui/**", "src/shared/client/**"], ignores: tests,
       rules: { "no-restricted-imports": rule(dbOnlyInInfrastructure, sharedIsFeatureAgnostic, clientIsNotServer) } },
   ];

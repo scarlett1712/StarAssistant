@@ -63,6 +63,7 @@ export function TransactionFormModal({
     if (!isOpen) return;
     closeMenus();
     if (transaction) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seed the form each time the modal opens; it stays mounted between openings
       setType(transaction.type);
       // The amount field accepts whole VND only.
       setAmountStr(formatAmountInput(String(Math.round(transaction.amount))));

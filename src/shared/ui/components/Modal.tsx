@@ -178,7 +178,7 @@ export function Modal({
             exit={{ scale: 0.95, opacity: 0 }}
             onClick={stopPropagation}
             className={cn(
-              "my-auto max-h-[90dvh] w-full overflow-y-auto rounded-panel border border-line bg-white p-6 shadow-2xl outline-none sm:p-8",
+              "my-auto max-h-[90dvh] w-full overflow-y-auto rounded-panel border border-edge bg-surface p-6 shadow-2xl outline-none sm:p-8",
               sizeClasses[size],
               className,
             )}

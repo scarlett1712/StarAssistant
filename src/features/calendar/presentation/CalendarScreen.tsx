@@ -15,7 +15,7 @@ import { TOAST_DURATION, useConfirm, useToast } from "@/shared/ui/components";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { STORAGE_KEYS } from "@/shared/client/storageKeys";
 import { SYSTEM_TAG_IDS } from "@/features/calendar/domain/systemTags";
-import { buildScheduleItemPayload, type ScheduleItemDraft } from "@/features/calendar/domain/scheduleItemPayload";
+import { buildScheduleItemPayload, type ScheduleItemDraft, type ScheduleItemPayload } from "@/features/calendar/domain/scheduleItemPayload";
 import { toDateTimeLocalValue, toOptionalDateTimeLocalValue } from "@/shared/domain/time";
 import { emptyScheduleItemDraft } from "@/features/calendar/presentation/scheduleItemForm";
 import { useTaskPositions } from "@/features/calendar/presentation/components/useTaskPositions";
@@ -43,7 +43,7 @@ export default function CalendarScreen() {
   } | null>(null);
   const [saveConfirm, setSaveConfirm] = useState<{
     show: boolean;
-    payload: any;
+    payload: ScheduleItemPayload;
   } | null>(null);
   const showToast = (msg: string) => toast.success(msg, { durationMs: TOAST_DURATION_MS });
   const showError = (msg: string) => toast.error(msg, { durationMs: TOAST_DURATION_MS });
@@ -108,11 +108,11 @@ export default function CalendarScreen() {
     setCurrentDate(day);
     setView("day");
   };
-  const executeSave = async (formPayload: any, mode: "one" | "all" | "future") => {
+  const executeSave = async (formPayload: ScheduleItemPayload, mode: "one" | "all" | "future") => {
     if (isSubmitting) return;
     setIsSubmitting(true);
     // Copy the payload because saveConfirm may still reference it.
-    const payload = { ...formPayload };
+    const payload: ScheduleItemPayload & { id?: string } = { ...formPayload };
     try {
       let url: string = form.itemType === "event" ? API_ROUTES.calendar : API_ROUTES.tasks;
       let method = "POST";
