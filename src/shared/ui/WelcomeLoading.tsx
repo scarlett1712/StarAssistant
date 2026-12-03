@@ -1,21 +1,33 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { useTranslations } from "next-intl";
 
+const percent = () => `${Math.random() * 100}%`;
+
+/** A random layout for the background stars. Drawn once, so the stars do not jump on every re-render. */
+function randomStars() {
+  return {
+    dots: Array.from({ length: 20 }, () => ({ x: percent(), y: percent(), duration: 2 + Math.random() * 3, delay: Math.random() * 5 })),
+    large: Array.from({ length: 5 }, () => ({ x: percent(), y: percent(), duration: 10 + Math.random() * 10 })),
+  };
+}
+
 export function WelcomeLoading() {
   const tShell = useTranslations("shell");
+  const [stars] = useState(randomStars);
   return (
     <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-splash-from via-primary to-splash-to">
       {/* Animated background stars */}
       <div className="absolute inset-0 opacity-40">
-        {[...Array(20)].map((_, i) => (
+        {stars.dots.map((star, i) => (
           <motion.div
             key={i}
             className="absolute h-1 w-1 rounded-full bg-white shadow-white-glow"
             initial={{
-              x: Math.random() * 100 + "%",
-              y: Math.random() * 100 + "%",
+              x: star.x,
+              y: star.y,
               scale: 0.5,
               opacity: 0.3,
             }}
@@ -24,28 +36,28 @@ export function WelcomeLoading() {
               opacity: [0.3, 1, 0.3],
             }}
             transition={{
-              duration: 2 + Math.random() * 3,
+              duration: star.duration,
               repeat: Infinity,
               ease: "easeInOut",
-              delay: Math.random() * 5,
+              delay: star.delay,
             }}
           />
         ))}
         {/* Larger decorative stars */}
-        {[...Array(5)].map((_, i) => (
+        {stars.large.map((star, i) => (
           <motion.div
             key={`large-${i}`}
             className="absolute h-6 w-6 text-white/20"
             style={{
-              x: Math.random() * 100 + "%",
-              y: Math.random() * 100 + "%",
+              x: star.x,
+              y: star.y,
             }}
             animate={{
               rotate: 360,
               scale: [1, 1.2, 1],
             }}
             transition={{
-              duration: 10 + Math.random() * 10,
+              duration: star.duration,
               repeat: Infinity,
               ease: "linear",
             }}

@@ -21,7 +21,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
   const tApp = useTranslations("app");
   const pathname = usePathname();
   return (
-    <aside className={`border-r border-white/20 bg-surface/40 transition-all duration-300 hidden md:flex flex-col ${isCollapsed ? "w-24 p-4" : "w-64 p-8"}`}>
+    <aside className={`border-r border-white/20 bg-white/40 transition-all duration-300 hidden md:flex flex-col ${isCollapsed ? "w-24 p-4" : "w-64 p-8"}`}>
       <div className="flex h-full flex-col">
         {/* Logo/Brand */}
         <div className="mb-12 flex items-center justify-between px-2">
@@ -55,7 +55,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
                 } ${
                   isActive
                     ? "bg-surface text-fg-accent shadow-sm"
-                    : "text-fg-muted hover:bg-surface/50 hover:text-fg-accent"
+                    : "text-fg-muted hover:bg-white/50 hover:text-fg-accent"
                 }`}
                 title={isCollapsed ? tShell(link.labelKey) : ""}
                 // A collapsed link shows only an icon, so give it a name. aria-current tells a screen reader which

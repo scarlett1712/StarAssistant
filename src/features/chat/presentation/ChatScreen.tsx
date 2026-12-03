@@ -91,6 +91,7 @@ export default function ChatScreen() {
   // Load on mount. useEffectEvent calls the latest loadData without subscribing to its changing identity.
   const loadOnMount = useEffectEvent(() => loadData());
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the chat once on mount
     loadOnMount();
   }, []);
 

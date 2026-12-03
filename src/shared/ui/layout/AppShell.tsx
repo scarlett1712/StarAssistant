@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
+import type { ProfileResponse } from "@/shared/client/apiTypes";
 import { useTranslations } from "next-intl";
 import { User as UserIcon } from "lucide-react";
 import { StarBackground } from "@/shared/ui/StarBackground";
@@ -47,7 +48,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => () => clearTimeout(pwCloseTimer.current), []);
   const pathname = usePathname();
   const [showProfile, setShowProfile] = useState(false);
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<ProfileResponse | null>(null);
 
   // Change Password state
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -130,18 +131,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .catch(() => undefined);
     }
   }, [userId]);
-  useEffect(() => {
-    if (profile) {
-      setEditForm({
-        name: session?.user?.name || "",
-        gender: profile.gender || "MALE",
-        age: profile.age ? String(profile.age) : "",
-        weight: profile.weightKg ? String(profile.weightKg) : "",
-        height: profile.heightCm ? String(profile.heightCm) : "",
-        activity: profile.activityLevel || "SEDENTARY",
-      });
-    }
-  }, [profile, session?.user?.name]);
+  // Refill the form when a new profile arrives or the name changes. Adjusting state while rendering, keyed on what it
+  // was filled from, avoids a second render pass through an effect.
+  const sessionName = session?.user?.name;
+  const [filledFrom, setFilledFrom] = useState<{ profile: ProfileResponse | null; name: string | null | undefined }>({ profile: null, name: undefined });
+  if (profile && (filledFrom.profile !== profile || filledFrom.name !== sessionName)) {
+    setFilledFrom({ profile, name: sessionName });
+    setEditForm({
+      name: sessionName || "",
+      gender: profile.gender || "MALE",
+      age: profile.age ? String(profile.age) : "",
+      weight: profile.weightKg ? String(profile.weightKg) : "",
+      height: profile.heightCm ? String(profile.heightCm) : "",
+      activity: profile.activityLevel || "SEDENTARY",
+    });
+  }
 
   useReminderPolling(userId ?? null);
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -186,7 +190,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <div className="flex h-[100dvh] items-center justify-center p-0 md:p-8 overflow-hidden">
         {/* Main Inner Frame */}
-        <div className="relative flex h-full md:h-[90vh] w-full max-w-[1440px] overflow-hidden rounded-none md:rounded-6xl bg-surface/80 shadow-modal backdrop-blur-xl">
+        <div className="relative flex h-full md:h-[90vh] w-full max-w-[1440px] overflow-hidden rounded-none md:rounded-6xl bg-white/80 shadow-modal backdrop-blur-xl">
           {/* Sidebar */}
           <Sidebar isCollapsed={isCollapsed} onToggle={() => setIsCollapsed(prev => !prev)} userAvatar={userAvatar} onProfile={() => setShowProfile(true)}
             onPassword={() => setShowChangePassword(true)} onSignOut={() => handleSignOut(ROUTES.login)} />
@@ -236,6 +240,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     aria-label={tShell("header.profileAria")}
                   >
                     {userAvatar ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- the avatar is a user-uploaded data URL, which next/image cannot optimise
                       <img src={userAvatar} alt={tShell("sidebar.avatarAlt")} className="h-full w-full object-cover" />
                     ) : (
                       <UserIcon className="h-5 w-5" />

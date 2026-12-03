@@ -99,6 +99,7 @@ export function DraggableStar({
   const starSize = isMobile ? MOBILE_STAR_SIZE : DESKTOP_STAR_SIZE;
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only values (mount flag, viewport size) cannot be read during server rendering
     setIsMounted(true);
     const mobile = window.innerWidth < 850;
     const currentSize = mobile ? MOBILE_STAR_SIZE : DESKTOP_STAR_SIZE;
@@ -124,6 +125,7 @@ export function DraggableStar({
 
   useEffect(() => {
     if (!alert) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the portion input when the alert closes
       setCustomPortion("");
     }
   }, [alert]);
@@ -251,6 +253,7 @@ export function DraggableStar({
     if (!isMounted || alert) return;
     if (!settings.starRoamEnabled) {
       const hour = new Date().getHours();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- set the resting mood when roaming is switched off
       setMood(hour >= 23 || hour < 5 ? "sleepy" : "idle");
       return;
     }

@@ -9,6 +9,10 @@ import { API_ROUTES } from "@/shared/config/routes";
 import { emitStarNotification } from "@/shared/client/appEvents";
 import { STORAGE_KEYS } from "@/shared/client/storageKeys";
 
+/** The fields of a calendar event or task that the reminder check reads. Tasks use dueAt as their start. */
+type ReminderSource = { id: string; title: string; notification?: boolean; completed?: boolean; startAt?: string | null; dueAt?: string | null };
+type ReminderItem = ReminderSource & { isTask: boolean };
+
 /** Reminder polling interval. */
 const POLL_INTERVAL_MS = 30000;
 
@@ -89,11 +93,11 @@ export function useReminderPolling(userId: string | null) {
         ]);
 
         if (calRes.ok && taskRes.ok) {
-          const events = await calRes.json();
-          const tasks = await taskRes.json();
-          const combined = [
-            ...events.map((e: any) => ({ ...e, isTask: false })),
-            ...tasks.map((t: any) => ({ ...t, isTask: true, startAt: t.dueAt }))
+          const events: ReminderSource[] = await calRes.json();
+          const tasks: ReminderSource[] = await taskRes.json();
+          const combined: ReminderItem[] = [
+            ...events.map((e) => ({ ...e, isTask: false })),
+            ...tasks.map((t) => ({ ...t, isTask: true, startAt: t.dueAt })),
           ];
 
           for (const item of combined) {

@@ -262,8 +262,8 @@ export default function DashboardScreen() {
   const calorieTarget = profile?.dailyCalories || DEFAULT_DAILY_CALORIES;
   const caloriePercent = Math.min(100, (totalCalories / calorieTarget) * 100);
 
-  const todayWater = waterData.logs.filter((l: any) => new Date(l.loggedAt).toDateString() === today);
-  const totalWater = todayWater.reduce((acc: number, l: any) => acc + (l.amountMl || 0), 0);
+  const todayWater = waterData.logs.filter((l) => new Date(l.loggedAt).toDateString() === today);
+  const totalWater = todayWater.reduce((acc, l) => acc + (l.amountMl || 0), 0);
   const waterTarget = waterData.goal?.dailyTargetMl || DEFAULT_DAILY_WATER_ML;
   const waterPercent = Math.min(100, (totalWater / waterTarget) * 100);
 

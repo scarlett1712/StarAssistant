@@ -80,8 +80,9 @@ export function UserMenu({ isCollapsed, userAvatar, onProfile, onSignOut }: User
           isCollapsed ? "justify-center p-3" : "p-4"
         } ${userMenuOpen ? "bg-primary-ink" : "bg-primary-action hover:bg-primary-action-hover"}`}
       >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface/20 overflow-hidden">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20 overflow-hidden">
           {userAvatar ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the avatar is a user-uploaded data URL, which next/image cannot optimise
             <img src={userAvatar} alt={tShell("sidebar.avatarAlt")} className="h-full w-full object-cover" />
           ) : (
             <UserIcon className="h-5 w-5" />

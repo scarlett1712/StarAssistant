@@ -27,7 +27,6 @@ export interface RecurringEvent {
   endAt: Date | string;
   recurrence?: RecurrenceType;
   recurrenceEnd?: Date | string | null;
-  [key: string]: any;
 }
 
 export interface RecurringTask {
@@ -36,7 +35,6 @@ export interface RecurringTask {
   createdAt?: Date | string;
   recurrence?: RecurrenceType;
   recurrenceEnd?: Date | string | null;
-  [key: string]: any;
 }
 
 /**

@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { apiRequest, isAbortError } from "@/shared/client/api";
 import { useClickOutside } from "@/shared/client/hooks";
+import type { SearchResultResponse } from "@/shared/client/apiTypes";
 
 const SEARCH_DEBOUNCE_MS = 300;
 export function GlobalSearch() {
@@ -13,13 +14,14 @@ export function GlobalSearch() {
   const searchRef = useRef<HTMLDivElement>(null);
   // Global search states
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResultResponse[]>([]);
   const [showResults, setShowResults] = useState(false);
   useClickOutside(searchRef, () => setShowResults(false), showResults);
   const [searchLoading, setSearchLoading] = useState(false);
 
   useEffect(() => {
     if (!searchQuery.trim()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- an emptied query clears the previous results and closes the list
       setSearchResults([]);
       setShowResults(false);
       return;

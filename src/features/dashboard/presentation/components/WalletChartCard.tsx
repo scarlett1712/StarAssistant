@@ -49,7 +49,7 @@ export function WalletChartCard({ walletChartView, onViewChange, walletData }: W
               <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: colors.inkMuted, fontSize: 12 }} dy={10} />
               <YAxis hide />
               <Tooltip
-                formatter={(value: any, name: any) => [formatCurrency(Number(value) || 0), name === 'income' ? tc("finance.income") : tc("finance.expense")]}
+                formatter={(value, name) => [formatCurrency(Number(value) || 0), name === 'income' ? tc("finance.income") : tc("finance.expense")]}
                 labelFormatter={(label) => t("wallet.tooltipLabel", { label })}
                 contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
               />

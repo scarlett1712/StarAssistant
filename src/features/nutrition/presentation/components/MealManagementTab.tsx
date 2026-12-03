@@ -57,6 +57,7 @@ import { MealTimeCard } from "./MealTimeCard";
 import { emitStarNotification } from "@/shared/client/appEvents";
 import { STORAGE_KEYS } from "@/shared/client/storageKeys";
 import { DEFAULT_DAILY_CALORIES } from "@/shared/domain/healthDefaults";
+import type { ProfileResponse } from "@/shared/client/apiTypes";
 
 const MEAL = MEAL_CATEGORIES;
 
@@ -69,7 +70,7 @@ export function MealManagementTab() {
   const tc = useTranslations("common");
   const [meals, setMeals] = useState<Meal[]>([]);
   const [deletingMeal, setDeletingMeal] = useState<Meal | null>(null);
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [activeView, setActiveView] = useState<"list" | "month" | "week" | "day">("list");
   
@@ -162,7 +163,7 @@ export function MealManagementTab() {
 
   async function loadProfile() {
     try {
-      fetchWithCache<any>(API_ROUTES.profile, undefined, {
+      fetchWithCache<ProfileResponse>(API_ROUTES.profile, undefined, {
         onInstant: (cached) => { if (cached) setProfile(cached); },
         onFresh: (data) => setProfile(data),
       }).catch(console.error);
@@ -178,6 +179,7 @@ export function MealManagementTab() {
   // Reload when the user moves to another month, not only on the first render.
   const visibleMonth = format(selectedDate, "yyyy-MM");
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the profile once on mount
     loadMeals(selectedDate);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loadMeals reads selectedDate, which visibleMonth tracks.
   }, [visibleMonth]);
@@ -198,7 +200,7 @@ export function MealManagementTab() {
     try {
       const url = API_ROUTES.meals.root;
       const method = editingMeal ? "PATCH" : "POST";
-      const bodyPayload: any = {
+      const bodyPayload: Record<string, string | number> = {
         mealName: mealName.trim(), 
         grams: grams === "" ? 0 : Number(grams), 
         calories: calories === "" ? 0 : Number(calories), 

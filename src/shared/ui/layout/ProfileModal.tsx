@@ -59,6 +59,7 @@ export function ProfileModal({
         >
           <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-primary-soft shadow-inner ring-8 ring-primary-soft/50">
             {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- the avatar is a user-uploaded data URL, which next/image cannot optimise
               <img src={avatarUrl} alt={tShell("sidebar.avatarAlt")} className="h-full w-full object-cover" />
             ) : (
               <UserIcon className="h-12 w-12 text-primary" />

@@ -1,5 +1,5 @@
 import { useSession } from "next-auth/react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Account, Category, Goal, Transaction } from "@/features/budget/presentation/types";
 import { fetchWithCache } from "@/shared/client/cacheSync";
 import { apiErrorMessage, apiRequest, isAbortError } from "@/shared/client/api";
@@ -54,11 +54,16 @@ export function useBudgetMonth() {
     });
   };
 
-  useEffect(() => {
+  // The effect below must run when the month or user changes, not whenever fetchData is recreated on each render.
+  const loadMonth = useEffectEvent(() => {
     // Show the loading state while another month is fetched. Without it the screen kept the previous month's accounts,
     // goals and transactions under the new month's name, and a goal edited then was saved against the wrong month.
     setLoading(true);
     fetchData();
+  });
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- start the month load; the loading flag must be set when the month changes
+    loadMonth();
   }, [userId, currentYear, currentMonth]);
 
   useDataSync(() => fetchData(), { domains: ["budget"] });

@@ -10,13 +10,11 @@ import { Button, Field, FieldLabel, IconButton, Modal, TextInput, useConfirm, us
 import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { useDataSync } from "@/shared/client/hooks";
+import type { WaterGoal, WaterLog, WaterResponse, WaterSlot } from "@/shared/client/apiTypes";
 import { DEFAULT_DAILY_WATER_ML } from "@/shared/domain/healthDefaults";
 
 const GOAL_FORM_ID = "water-goal-form";
 
-type WaterGoal = { dailyTargetMl: number };
-type WaterLog = { id: string; amountMl: number; loggedAt: string };
-type WaterSlot = { id: string; slotTime: string; amountMl: number };
 
 export function WaterReminderTab() {
   const t = useTranslations("water");
@@ -38,7 +36,7 @@ export function WaterReminderTab() {
   async function loadData() {
     // Background sync must preserve edits in the open settings dialog, so leave its inputs untouched here.
     // Populate the inputs in openGoalSettings when the dialog opens.
-    fetchWithCache<any>(API_ROUTES.water, undefined, {
+    fetchWithCache<WaterResponse>(API_ROUTES.water, undefined, {
       onData: (data) => {
         setGoal(data.goal);
         setLogs(data.logs || []);

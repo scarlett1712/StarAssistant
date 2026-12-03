@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { SCOPE_BUTTON_CLASSES, ScopeChoiceModal, type ScopeChoice } from "./ScopeChoiceModal";
+import type { ScheduleItemPayload } from "@/features/calendar/domain/scheduleItemPayload";
 
 type Scope = "one" | "future" | "all";
 
@@ -15,7 +16,7 @@ export type DeleteConfirmState = {
 
 export type SaveConfirmState = {
   show: boolean;
-  payload: any;
+  payload: ScheduleItemPayload;
 } | null;
 
 interface ConfirmationModalsProps {
@@ -24,7 +25,7 @@ interface ConfirmationModalsProps {
   executeDelete: (id: string, isTask: boolean, scope: Scope) => void | Promise<void>;
   saveConfirm: SaveConfirmState;
   setSaveConfirm: (val: SaveConfirmState) => void;
-  executeSave: (payload: any, scope: Scope) => void | Promise<void>;
+  executeSave: (payload: ScheduleItemPayload, scope: Scope) => void | Promise<void>;
 }
 
 /** Keep the last non-null value so the modal content stays visible during its exit animation. */

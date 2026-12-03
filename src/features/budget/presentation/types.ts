@@ -1,17 +1,8 @@
-export type Account = {
-  id: string;
-  name: string;
-  balance: number;
-  color: string;
-  startingBalance?: number;
-};
+import type { AccountResponse, CategoryResponse } from "@/shared/client/apiTypes";
 
-export type Category = {
-  id: string;
-  name: string;
-  type: "INCOME" | "EXPENSE";
-  color: string;
-};
+export type Account = AccountResponse;
+
+export type Category = CategoryResponse;
 
 export type Goal = {
   id: string;

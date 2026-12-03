@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslations } from "next-intl";
 import { format, subDays, subMonths } from "date-fns";
 import { apiRequest, isAbortError } from "@/shared/client/api";
@@ -10,6 +10,7 @@ import { useDataSync, useLatestRequest } from "@/shared/client/hooks";
 import { applyTagOverrides, readTagOverrides } from "@/features/calendar/presentation/tagOverrides";
 import type { Tag } from "@/features/calendar/presentation/types";
 import type { Task } from "@/features/tasks/domain/taskSeries";
+import type { AccountResponse, CategoryResponse, MealResponse, ProfileResponse, WaterResponse } from "@/shared/client/apiTypes";
 
 export type DashboardTask = Omit<Task, "dueAt" | "recurrenceEnd" | "createdAt"> & {
   dueAt: string | null;
@@ -20,14 +21,14 @@ export function useDashboardData() {
   const t = useTranslations("dashboard");
   const [tasks, setTasks] = useState<DashboardTask[]>([]);
   const [calendarTags, setCalendarTags] = useState<Tag[]>([]);
-  const [meals, setMeals] = useState<any[]>([]);
-  const [profile, setProfile] = useState<any>(null);
-  const [waterData, setWaterData] = useState<any>({ goal: null, logs: [] });
+  const [meals, setMeals] = useState<MealResponse[]>([]);
+  const [profile, setProfile] = useState<ProfileResponse | null>(null);
+  const [waterData, setWaterData] = useState<WaterResponse>({ goal: null, logs: [] });
   const [walletData, setWalletData] = useState<{ name: string; income: number; expense: number; dateStr: string }[]>([]);
   const [walletChartView, setWalletChartView] = useState<"day" | "month" | "year">("day");
 
-  const [budgetAccounts, setBudgetAccounts] = useState<any[]>([]);
-  const [budgetCategories, setBudgetCategories] = useState<any[]>([]);
+  const [budgetAccounts, setBudgetAccounts] = useState<AccountResponse[]>([]);
+  const [budgetCategories, setBudgetCategories] = useState<CategoryResponse[]>([]);
 
   const fetchProfile = () => {
     fetchWithCache<typeof profile>(API_ROUTES.profile, undefined, { onData: setProfile }).catch(() => undefined);
@@ -102,13 +103,17 @@ export function useDashboardData() {
       });
   };
 
-  useEffect(() => {
+  // Load on mount. useEffectEvent calls the latest fetchers without subscribing to their changing identity.
+  const loadOnMount = useEffectEvent(() => {
     fetchTasks();
     fetchMeals();
     fetchProfile();
     fetchWater();
     fetchTags();
     fetchBudgetStats();
+  });
+  useEffect(() => {
+    loadOnMount();
   }, []);
 
   const reloadAll = () => {

@@ -24,10 +24,13 @@ function DebouncedTimeInput({ value, onCommit }: { value: string; onCommit: (val
     commitRef.current = onCommit;
   }, [onCommit]);
 
-  // Follow external changes, such as the server response or a rollback.
-  useEffect(() => {
+  // Follow external changes, such as the server response or a rollback. Adjusting state while rendering avoids a second
+  // render pass through an effect.
+  const [seenValue, setSeenValue] = useState(value);
+  if (seenValue !== value) {
+    setSeenValue(value);
     setDraft(value);
-  }, [value]);
+  }
 
   useEffect(
     () => () => {
