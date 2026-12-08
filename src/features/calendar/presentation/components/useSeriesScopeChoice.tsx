@@ -37,7 +37,7 @@ export function useSeriesScopeChoice(itemKind: "task" | "event" = "task") {
   const choices: ScopeChoice[] = (["one", "future", "all"] as const).map((mode) => ({
     key: mode,
     label: t(`${action}${MODE_SUFFIX[mode]}`),
-    variant: "primary",
+    variant: "custom",
     className: SCOPE_BUTTON_CLASSES[mode],
     onSelect: () => settle(mode),
   }));

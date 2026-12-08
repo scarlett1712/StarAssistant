@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "./cn";
 import { Spinner } from "./Spinner";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "custom";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const variantClasses: Record<ButtonVariant, string> = {
@@ -10,6 +10,7 @@ const variantClasses: Record<ButtonVariant, string> = {
   secondary: "btn-secondary bg-surface-raised text-fg hover:bg-surface-raised-hover",
   ghost: "text-fg-muted hover:bg-surface-raised",
   danger: "bg-danger-action text-white shadow-md hover:bg-red-700",
+  custom: "",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {

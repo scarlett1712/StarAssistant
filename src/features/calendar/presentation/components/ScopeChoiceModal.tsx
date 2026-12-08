@@ -12,7 +12,7 @@ export const SCOPE_BUTTON_CLASSES = {
 export interface ScopeChoice {
   key: string;
   label: ReactNode;
-  variant: ButtonVariant;
+  variant?: ButtonVariant;
   className?: string;
   onSelect: () => void;
 }
@@ -35,7 +35,7 @@ export function ScopeChoiceModal({ open, onClose, title, message, choices }: Sco
         {choices.map((choice) => (
           <Button
             key={choice.key}
-            variant={choice.variant}
+            variant={choice.variant ?? (choice.className ? "custom" : "primary")}
             size="lg"
             fullWidth
             className={choice.className}
