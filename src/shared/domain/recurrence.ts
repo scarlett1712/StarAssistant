@@ -1,5 +1,5 @@
 import { addDays, addWeeks, addMonths } from "date-fns";
-import { addAppMonths } from "./time";
+import { addAppMonths, appDayOfWeek } from "./time";
 
 /** Occurrence ID format: <seriesId>_rec_<timestamp in milliseconds>. */
 export const INSTANCE_SEPARATOR = "_rec_";
@@ -14,6 +14,41 @@ export const defaultOpenEndLimit = (now = new Date()) => addMonths(now, DEFAULT_
 export const defaultSeriesWindow = (now = new Date()) => ({ start: addMonths(now, -DEFAULT_MONTHS_BACK), end: defaultOpenEndLimit(now) });
 
 export type RecurrenceType = "NONE" | "DAILY" | "WEEKLY" | "MONTHLY" | string | null | undefined;
+
+/** Display order for Vietnamese weekdays: T2 (1) .. T7 (6), CN (0). */
+export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+
+const WEEKLY_DAYS_RE = /^WEEKLY:([0-6](?:,[0-6])*)$/;
+
+/**
+ * Parse custom weekly recurrence days from a rule like "WEEKLY:1,3,5".
+ * Returns sorted unique weekday numbers (0 = Sun .. 6 = Sat), or null if not a custom-days rule.
+ */
+export function parseWeeklyDays(recurrence: RecurrenceType): number[] | null {
+  if (!recurrence || typeof recurrence !== "string") return null;
+  const match = WEEKLY_DAYS_RE.exec(recurrence.trim());
+  if (!match) return null;
+  const unique = Array.from(new Set(match[1].split(",").map(Number))).sort((a, b) => a - b);
+  return unique.length > 0 ? unique : null;
+}
+
+/** Format a list of weekday numbers (0..6) into a canonical "WEEKLY:..." rule (or "WEEKLY" if empty). */
+export function formatWeeklyRecurrence(days: readonly number[]): string {
+  const unique = Array.from(new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))).sort((a, b) => a - b);
+  return unique.length > 0 ? `WEEKLY:${unique.join(",")}` : "WEEKLY";
+}
+
+/** True for both plain "WEEKLY" and custom-days "WEEKLY:1,3,5". */
+export function isWeeklyRecurrence(recurrence: RecurrenceType): boolean {
+  return recurrence === "WEEKLY" || parseWeeklyDays(recurrence) !== null;
+}
+
+/** Normalize a valid recurrence string, or return null if unrecognized. */
+export function normalizeRecurrence(value: string): string | null {
+  if (value === "NONE" || value === "DAILY" || value === "WEEKLY" || value === "MONTHLY") return value;
+  const days = parseWeeklyDays(value);
+  return days ? formatWeeklyRecurrence(days) : null;
+}
 
 export type GeneratedInstance<T> = T & {
   isRecurringInstance?: boolean;
@@ -45,6 +80,15 @@ export function getNextRecurrenceDate(date: Date, recurrence: RecurrenceType): D
   if (recurrence === "WEEKLY") return addWeeks(date, 1);
   // Use Vietnam calendar months. UTC month arithmetic can shift local dates for events between midnight and 06:59.
   if (recurrence === "MONTHLY") return addAppMonths(date, 1);
+  const weeklyDays = parseWeeklyDays(recurrence);
+  if (weeklyDays) {
+    const currentDow = appDayOfWeek(date);
+    for (let offset = 1; offset <= 7; offset++) {
+      if (weeklyDays.includes((currentDow + offset) % 7)) {
+        return addDays(date, offset);
+      }
+    }
+  }
   return date;
 }
 
@@ -117,6 +161,35 @@ export function expandSeries<T extends RecurringItem>(
   const { recurrence } = item;
   if (!recurrence || recurrence === "NONE") {
     return [item as GeneratedInstance<T>];
+  }
+
+  const weeklyDays = parseWeeklyDays(recurrence);
+  if (weeklyDays) {
+    const instances: GeneratedInstance<T>[] = [];
+    const seriesStart = getStart(item);
+    const limitDate = item.recurrenceEnd ? new Date(item.recurrenceEnd) : defaultOpenEndLimit();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const firstDayOffset =
+      seriesStart < window.start
+        ? Math.max(Math.floor((window.start.getTime() - seriesStart.getTime()) / DAY_MS) - 1, 0)
+        : 0;
+
+    let emitted = 0;
+    for (let d = firstDayOffset; d < firstDayOffset + MAX_OCCURRENCES_PER_SERIES * 7 && emitted < MAX_OCCURRENCES_PER_SERIES; d++) {
+      const currentStart = addDays(seriesStart, d);
+      if (currentStart > limitDate || currentStart > window.end) break;
+      if (weeklyDays.includes(appDayOfWeek(currentStart)) && currentStart >= window.start) {
+        instances.push({
+          ...item,
+          id: instanceId(item.id, currentStart),
+          isRecurringInstance: true,
+          originalId: item.id,
+          ...toInstance(item, new Date(currentStart)),
+        });
+        emitted++;
+      }
+    }
+    return instances;
   }
 
   if (!["DAILY", "WEEKLY", "MONTHLY"].includes(recurrence)) {

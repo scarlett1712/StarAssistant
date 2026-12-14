@@ -96,6 +96,7 @@ export function DashboardNoteModal({
           onRecurrenceChange={(recurrence) => onChange({ recurrence })}
           recurrenceEnd={values.recurrenceEnd}
           onRecurrenceEndChange={(recurrenceEnd) => onChange({ recurrenceEnd })}
+          referenceDate={values.startAt}
         />
 
         <div>

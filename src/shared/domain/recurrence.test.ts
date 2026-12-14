@@ -213,3 +213,60 @@ describe("expandSeries", () => {
     ]);
   });
 });
+
+describe("custom weekly weekdays recurrence (WEEKLY:days)", () => {
+  it("expands only matching weekdays in Vietnam timezone", () => {
+    // 2026-03-02 is Monday in Vietnam. 09:00 VN = 02:00 UTC.
+    const event = {
+      id: "ev-mwf",
+      startAt: new Date("2026-03-02T02:00:00Z"),
+      endAt: new Date("2026-03-02T03:00:00Z"),
+      recurrence: "WEEKLY:1,3,5", // Mon, Wed, Fri
+      recurrenceEnd: new Date("2026-03-10T16:59:59Z"),
+    };
+    const starts = generateRecurringInstances(
+      event,
+      new Date("2026-03-01T00:00:00Z"),
+      new Date("2026-03-15T00:00:00Z"),
+    ).map((i) => new Date(i.startAt).toISOString());
+
+    expect(starts).toEqual([
+      "2026-03-02T02:00:00.000Z", // Mon
+      "2026-03-04T02:00:00.000Z", // Wed
+      "2026-03-06T02:00:00.000Z", // Fri
+      "2026-03-09T02:00:00.000Z", // Mon
+    ]);
+  });
+
+  it("handles early-morning Vietnam times (01:00 VN = 18:00 UTC previous day) using Vietnam weekday", () => {
+    // 2026-03-02 01:00 VN (Monday) = 2026-03-01T18:00:00Z (Sunday in UTC)
+    const event = {
+      id: "ev-early",
+      startAt: new Date("2026-03-01T18:00:00Z"),
+      endAt: new Date("2026-03-01T19:00:00Z"),
+      recurrence: "WEEKLY:1,4", // Mon, Thu in Vietnam
+      recurrenceEnd: new Date("2026-03-06T00:00:00Z"),
+    };
+    const starts = generateRecurringInstances(
+      event,
+      new Date("2026-03-01T00:00:00Z"),
+      new Date("2026-03-07T00:00:00Z"),
+    ).map((i) => new Date(i.startAt).toISOString());
+
+    expect(starts).toEqual([
+      "2026-03-01T18:00:00.000Z", // Mon 01:00 VN
+      "2026-03-04T18:00:00.000Z", // Thu 01:00 VN
+    ]);
+  });
+
+  it("computes next occurrence across selected weekdays including wrap-around to next week", () => {
+    // 2026-03-02T02:00:00Z = Mon 09:00 VN
+    const mon = new Date("2026-03-02T02:00:00Z");
+    const wed = getNextRecurrenceDate(mon, "WEEKLY:1,3,5");
+    expect(wed.toISOString()).toBe("2026-03-04T02:00:00.000Z");
+    const fri = getNextRecurrenceDate(wed, "WEEKLY:1,3,5");
+    expect(fri.toISOString()).toBe("2026-03-06T02:00:00.000Z");
+    const nextMon = getNextRecurrenceDate(fri, "WEEKLY:1,3,5");
+    expect(nextMon.toISOString()).toBe("2026-03-09T02:00:00.000Z");
+  });
+});

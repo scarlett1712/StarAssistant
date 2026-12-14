@@ -67,6 +67,11 @@ export function appDayKey(date: Date): string {
   return toWallClock(date).toISOString().slice(0, 10);
 }
 
+/** Day of week in Vietnam (0 = Sunday, 1 = Monday, ..., 6 = Saturday). */
+export function appDayOfWeek(date: Date): number {
+  return toWallClock(date).getUTCDay();
+}
+
 /**
  * Attach Vietnam's offset to a date-time without a zone, such as 2026-11-15T08:00:00 from the LLM, so the server
  * interprets it as local time. Preserve non-string values and strings that already have a Z or numeric offset.

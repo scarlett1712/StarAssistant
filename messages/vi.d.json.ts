@@ -87,6 +87,7 @@ declare const messages: {
       "repeatDaily": "Hàng ngày",
       "repeatWeekly": "Hàng tuần",
       "repeatMonthly": "Hàng tháng",
+      "repeatDays": "Lặp vào các thứ",
       "repeatEnd": "Kết thúc lặp",
       "notification": "Thông báo (Điện thoại + Máy tính)",
       "notificationOn": "Bật thông báo",

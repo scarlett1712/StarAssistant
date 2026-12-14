@@ -79,6 +79,7 @@ export function ScheduleItemFields({ values, onChange, tags, showTypeToggle, sho
         onRecurrenceChange={(recurrence) => onChange({ recurrence })}
         recurrenceEnd={values.recurrenceEnd}
         onRecurrenceEndChange={(recurrenceEnd) => onChange({ recurrenceEnd })}
+        referenceDate={values.startAt}
       />
 
       <div className="flex items-center justify-between border-y border-gray-50 py-2">

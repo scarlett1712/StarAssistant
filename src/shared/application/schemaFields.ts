@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeRecurrence } from "@/shared/domain/recurrence";
 import { messageKey } from "./errors";
 
 /** Shared error code for timestamps that cannot be parsed. */
@@ -25,7 +26,20 @@ export type RecurrenceValue = (typeof RECURRENCE_VALUES)[number];
 
 /** Optional recurrence. Undefined preserves it, an empty string or null clears it, and unknown values are rejected. */
 export const recurrenceField = (message: string) =>
-  z.preprocess((v) => (v === "" ? null : v), z.enum(RECURRENCE_VALUES, { error: message }).nullish());
+  z.preprocess(
+    (v) => (v === "" ? null : v),
+    z
+      .string({ error: message })
+      .transform((value, ctx) => {
+        const normalized = normalizeRecurrence(value);
+        if (!normalized) {
+          ctx.addIssue({ code: "custom", message });
+          return z.NEVER;
+        }
+        return normalized;
+      })
+      .nullish(),
+  );
 
 /**
  * Recurring-series edit or delete scope: "one" for this occurrence, "future" from here onward, or "all" for the entire series.

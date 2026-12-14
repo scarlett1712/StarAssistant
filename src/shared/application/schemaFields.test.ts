@@ -17,9 +17,13 @@ describe("seriesModeSchema", () => {
 
 describe("recurrenceField", () => {
   const schema = recurrenceField("bad");
-  it("maps empty to null and rejects unknown rules", () => {
+  it("maps empty to null, normalizes custom weekly days, and rejects unknown rules", () => {
     expect(schema.parse("")).toBeNull();
     expect(schema.parse("WEEKLY")).toBe("WEEKLY");
+    expect(schema.parse("WEEKLY:5,1,3,1")).toBe("WEEKLY:1,3,5");
+    expect(schema.parse("WEEKLY:0,6")).toBe("WEEKLY:0,6");
+    expect(() => schema.parse("WEEKLY:")).toThrow("bad");
+    expect(() => schema.parse("WEEKLY:7")).toThrow("bad");
     expect(() => schema.parse("YEARLY")).toThrow("bad");
   });
 });
