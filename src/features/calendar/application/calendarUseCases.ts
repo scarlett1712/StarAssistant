@@ -4,6 +4,7 @@ import {
   planSeriesDelete,
   planSeriesUpdate,
   resolveDeleteMode,
+  resolveInstanceStart,
   resolveSeriesMode,
   sentFields,
   type SeriesAction,
@@ -65,7 +66,25 @@ export async function updateCalendarEvent(userId: string, input: UpdateCalendarE
   assertEndNotBeforeStart(event, patch, ref.isInstance, mode);
 
   const action = planSeriesUpdate(eventSeries, event, ref, patch, mode);
-  if (action.kind === "wholeRecord") return calendarRepository.update(userId, ref.seriesId, sentFields(patch));
+  if (action.kind === "wholeRecord") {
+    const data = sentFields(patch);
+    if (mode === "all" && ref.isInstance) {
+      const instanceStart = resolveInstanceStart(ref, event.startAt);
+      if (!instanceStart) throw badRequest("calendar.event.invalidId");
+      if (data.startAt || data.endAt) {
+        const savedStart = new Date(event.startAt);
+        const savedDurationMs = new Date(event.endAt).getTime() - savedStart.getTime();
+        const instanceEnd = new Date(instanceStart.getTime() + savedDurationMs);
+        const startDeltaMs = data.startAt ? data.startAt.getTime() - instanceStart.getTime() : 0;
+        const adjustedStart = new Date(savedStart.getTime() + startDeltaMs);
+        const editedDurationMs = (data.endAt ?? instanceEnd).getTime() - (data.startAt ?? instanceStart).getTime();
+        if (editedDurationMs < 0) throw badRequest("calendar.event.endBeforeStart");
+        if (data.startAt) data.startAt = adjustedStart;
+        if (data.endAt) data.endAt = new Date(adjustedStart.getTime() + editedDurationMs);
+      }
+    }
+    return calendarRepository.update(userId, ref.seriesId, data);
+  }
   return calendarRepository.applySeriesWrites(userId, ref.seriesId, requireWrites(action));
 }
 
@@ -106,7 +125,7 @@ function assertEndNotBeforeStart(
   // series times are not the ones that will be used.
   const startAt = patch.startAt ?? saved.startAt;
   const endAt = patch.endAt ?? saved.endAt;
-  if (isInstance && mode !== "all" && (patch.startAt === undefined || patch.endAt === undefined)) return;
+  if (isInstance && (patch.startAt === undefined || patch.endAt === undefined)) return;
   if (endAt < startAt) throw badRequest("calendar.event.endBeforeStart");
 }
 

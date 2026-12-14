@@ -146,6 +146,15 @@ describe("task use cases", () => {
       expect(taskRepository.updateAndFind).toHaveBeenCalledWith("u1", "t1", { title: "C" });
     });
 
+    it("mode all on a future instance preserves the original dueAt date and only applies time delta", async () => {
+      const shiftedHour = new Date(day(4).getTime() + 60 * 60 * 1000);
+      await updateTask("u1", { id: instanceId(day(4)), dueAt: shiftedHour, recurrenceEnd: day(20) }, "all");
+      expect(taskRepository.updateAndFind).toHaveBeenCalledWith("u1", "t1", {
+        dueAt: new Date(DUE.getTime() + 60 * 60 * 1000),
+        recurrenceEnd: day(20),
+      });
+    });
+
     it("non-recurring tasks always update in place, even with mode one", async () => {
       vi.mocked(taskRepository.findById).mockResolvedValue({ ...task, recurrence: "NONE" });
       await updateTask("u1", { id: "t1", completed: true }, "one");

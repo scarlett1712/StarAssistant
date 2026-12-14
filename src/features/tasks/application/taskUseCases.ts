@@ -5,6 +5,7 @@ import {
   planSeriesDelete,
   planSeriesUpdate,
   resolveDeleteMode,
+  resolveInstanceStart,
   resolveSeriesMode,
   sentFields,
   type SeriesAction,
@@ -66,7 +67,16 @@ export async function updateTask(userId: string, input: UpdateTaskInput, request
   );
 
   const action = planSeriesUpdate(taskSeries, task, ref, patch, mode);
-  if (action.kind === "wholeRecord") return taskRepository.updateAndFind(userId, ref.seriesId, sentFields(patch));
+  if (action.kind === "wholeRecord") {
+    const data = sentFields(patch);
+    if (mode === "all" && ref.isInstance && data.dueAt instanceof Date && task.dueAt) {
+      const instanceStart = resolveInstanceStart(ref, task.dueAt);
+      if (!instanceStart) throw badRequest("tasks.invalidId");
+      const deltaMs = data.dueAt.getTime() - instanceStart.getTime();
+      data.dueAt = new Date(new Date(task.dueAt).getTime() + deltaMs);
+    }
+    return taskRepository.updateAndFind(userId, ref.seriesId, data);
+  }
   return taskRepository.applySeriesWrites(userId, ref.seriesId, requireWrites(action));
 }
 

@@ -120,9 +120,9 @@ export default function CalendarScreen() {
       if (editingItem) {
         method = "PATCH";
         url = withQuery(editingItem.isTask ? API_ROUTES.tasks : API_ROUTES.calendar, { mode });
-        // "one" and "future" require the occurrence ID. "all" updates the original series.
-        payload.id =
-          mode === "all" && editingItem.isRecurringInstance ? editingItem.originalId : editingItem.id;
+        // Always send the occurrence ID when editing a recurring instance so the server can preserve
+        // the original series start date and apply only the user's time delta in "all" mode.
+        payload.id = editingItem.id;
       }
 
       const res = await fetch(url, {

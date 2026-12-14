@@ -226,6 +226,20 @@ describe("calendar use cases", () => {
       expect(calendarRepository.update).toHaveBeenCalledWith("u1", "e1", { title: "Z" });
     });
 
+    it("mode all on a future instance preserves original series start date and only applies time/duration deltas", async () => {
+      // Series starts on day 1 (09:00-10:00). Editing day 5 occurrence (09:00-10:00 -> 10:00-11:30) keeps day 1 date.
+      await updateCalendarEvent(
+        "u1",
+        { id: instanceId(at(5, 9)), startAt: at(5, 10), endAt: new Date(at(5, 11).getTime() + 30 * 60_000), recurrenceEnd: at(20, 23) },
+        "all",
+      );
+      expect(calendarRepository.update).toHaveBeenCalledWith("u1", "e1", {
+        startAt: at(1, 10),
+        endAt: new Date(at(1, 11).getTime() + 30 * 60_000),
+        recurrenceEnd: at(20, 23),
+      });
+    });
+
     it("rejects a malformed instance id with 400", async () => {
       await expect(updateCalendarEvent("u1", { id: "e1_rec_abc" })).rejects.toMatchObject({ status: 400, code: "calendar.event.invalidId" });
     });
