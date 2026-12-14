@@ -63,7 +63,7 @@ export async function updateCalendarEvent(userId: string, input: UpdateCalendarE
   const event = await calendarRepository.findById(userId, ref.seriesId);
   if (!event) throw notFound("calendar.event.notFound");
 
-  assertEndNotBeforeStart(event, patch, ref.isInstance, mode);
+  assertEndNotBeforeStart(event, patch, ref.isInstance);
 
   const action = planSeriesUpdate(eventSeries, event, ref, patch, mode);
   if (action.kind === "wholeRecord") {
@@ -118,7 +118,6 @@ function assertEndNotBeforeStart(
   saved: { startAt: Date; endAt: Date },
   patch: { startAt?: Date; endAt?: Date },
   isInstance: boolean,
-  mode: string,
 ) {
   if (patch.startAt === undefined && patch.endAt === undefined) return;
   // An occurrence edit in "one" or "future" mode sends the occurrence's own start and end together, and the saved
