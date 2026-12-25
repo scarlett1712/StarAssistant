@@ -61,11 +61,12 @@ describe("buildDynamicSystemPrompt", () => {
     expect(prompt).toContain("2031-06-15");
   });
 
-  it("tells the model it can only add data, so it does not claim to edit or delete", () => {
+  it("tells the model which update and delete tools it has and to look up IDs first", () => {
     const prompt = buildDynamicSystemPrompt({ ...empty, pendingTasks: [] });
 
-    expect(prompt).toContain("CHỈ có công cụ để THÊM");
-    expect(prompt).not.toContain("thêm/sửa dữ liệu");
+    expect(prompt).toContain("update_task");
+    expect(prompt).toContain("delete_transaction");
+    expect(prompt).toContain("lấy đúng ID trước khi sửa hoặc xóa");
   });
 
   it("uses placeholders for a user without data", () => {
