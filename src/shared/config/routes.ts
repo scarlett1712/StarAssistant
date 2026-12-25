@@ -17,6 +17,9 @@ export const ROUTES = {
   nutrition: "/nutrition",
   calendar: "/calendar",
   budget: "/budget",
+  brief: "/brief",
+  friends: "/friends",
+  messages: "/messages",
   chat: "/chat",
   settings: "/settings",
   setup: {
@@ -41,8 +44,18 @@ export const API_ROUTES = {
     categories: "/api/budget/categories",
     goals: "/api/budget/goals",
     transactions: "/api/budget/transactions",
+    insights: "/api/budget/insights",
+  },
+  monthlyBrief: "/api/monthly-brief",
+  friends: {
+    root: "/api/friends",
+    search: "/api/friends/search",
   },
   calendar: "/api/calendar",
+  calendarFriends: "/api/calendar/friends",
+  calendarShare: "/api/calendar/share",
+  calendarInvites: "/api/calendar/invites",
+  conversations: "/api/conversations",
   tasks: "/api/tasks",
   tags: "/api/tags",
   meals: {
@@ -54,6 +67,8 @@ export const API_ROUTES = {
   diary: {
     root: "/api/diary",
     photos: "/api/diary/photos",
+    feed: "/api/diary/feed",
+    photoShare: "/api/diary/photos/share",
   },
   profile: "/api/profile",
   settings: "/api/settings",

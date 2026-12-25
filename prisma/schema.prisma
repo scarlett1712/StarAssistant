@@ -9,6 +9,7 @@ datasource db {
 model User {
   id               String              @id @default(cuid())
   name             String?
+  username         String?             @unique
   email            String              @unique
   passwordHash     String?
   tokenVersion     Int                 @default(0)
@@ -33,11 +34,22 @@ model User {
   tasks            TaskItem[]
   waterGoals       WaterGoal[]
   waterLogs        WaterLog[]
-  reminderSlots     WaterReminderSlot[]
+  reminderSlots    WaterReminderSlot[]
   pushSubscriptions PushSubscription[]
-  diaryEntries      DiaryEntry[]
-  diaryPhotos       DiaryPhoto[]
-  settings          UserSettings?
+  diaryEntries     DiaryEntry[]
+  diaryPhotos      DiaryPhoto[]
+  settings         UserSettings?
+  monthlyBriefs    MonthlyBrief[]
+  sentFriendRequests     Friendship[]               @relation("FriendRequester")
+  receivedFriendRequests Friendship[]               @relation("FriendAddressee")
+  diaryPhotoAudiences    DiaryPhotoAudience[]
+  calendarShareRulesOut  CalendarShareRule[]        @relation("CalendarShareOwner")
+  calendarShareRulesIn   CalendarShareRule[]        @relation("CalendarShareViewer")
+  calendarParticipants   CalendarEventParticipant[]
+  conversationMembers    ConversationMember[]
+  sentSocialMessages     Message[]
+  paidGroupExpenses      GroupExpense[]             @relation("GroupExpensePayer")
+  groupExpenseShares     GroupExpenseShare[]
 }
 
 model Profile {
@@ -95,9 +107,11 @@ model CalendarEvent {
   noteColor     String?
   recurrence    String?
   recurrenceEnd DateTime?
+  visibility    CalendarVisibility @default(DEFAULT)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  participants  CalendarEventParticipant[]
 
   @@index([userId, startAt, endAt])
 }
@@ -364,23 +378,29 @@ model DiaryEntry {
 }
 
 model DiaryPhoto {
-  id            String             @id @default(cuid())
-  userId        String
-  takenAt       DateTime           @default(now())
-  dateKey       String
-  imageData     String
-  caption       String?
-  mealId        String?
-  transactionId String?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  meal          MealEntry?         @relation(fields: [mealId], references: [id], onDelete: SetNull)
-  transaction   BudgetTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  id                    String               @id @default(cuid())
+  userId                String
+  takenAt               DateTime             @default(now())
+  dateKey               String
+  imageData             String
+  caption               String?
+  mealId                String?
+  transactionId         String?
+  visibility            VisibilityScope      @default(PRIVATE)
+  hideMealCalories      Boolean              @default(false)
+  hideTransactionAmount Boolean              @default(false)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  user                  User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meal                  MealEntry?           @relation(fields: [mealId], references: [id], onDelete: SetNull)
+  transaction           BudgetTransaction?   @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  audiences             DiaryPhotoAudience[]
+  messages              Message[]
 
   @@index([userId, dateKey, takenAt])
   @@index([mealId])
   @@index([transactionId])
+  @@index([visibility, takenAt])
 }
 
 model UserSettings {
@@ -409,4 +429,221 @@ model RateLimit {
   windowStart DateTime
 
   @@index([windowStart])
+}
+
+// =========================================================================
+// Sprint 1: Monthly Brief
+// =========================================================================
+
+model MonthlyBrief {
+  id        String   @id @default(cuid())
+  userId    String
+  year      Int
+  month     Int
+  statsJson Json
+  narrative String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, year, month])
+  @@index([userId, year, month])
+}
+
+// =========================================================================
+// Sprint 2: Friends & Privacy Foundation
+// =========================================================================
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+}
+
+enum VisibilityScope {
+  PRIVATE
+  FRIENDS
+  CUSTOM
+  PUBLIC
+}
+
+model Friendship {
+  id          String       @id @default(cuid())
+  requesterId String
+  addresseeId String
+  status      FriendStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  requester   User         @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee   User         @relation("FriendAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
+  @@index([requesterId, status])
+}
+
+// =========================================================================
+// Sprint 3: Shared Locket & Shared Calendar
+// =========================================================================
+
+model DiaryPhotoAudience {
+  photoId String
+  userId  String
+  photo   DiaryPhoto @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([photoId, userId])
+  @@index([userId])
+}
+
+enum CalendarShareLevel {
+  NONE
+  BUSY_ONLY
+  FULL
+}
+
+enum CalendarVisibility {
+  DEFAULT
+  PRIVATE
+  BUSY_ONLY
+  FULL
+}
+
+enum ParticipantRole {
+  HOST
+  MEMBER
+}
+
+enum InviteStatus {
+  INVITED
+  ACCEPTED
+  DECLINED
+}
+
+model CalendarShareRule {
+  id        String             @id @default(cuid())
+  ownerId   String
+  viewerId  String
+  level     CalendarShareLevel @default(NONE)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+  owner     User               @relation("CalendarShareOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  viewer    User               @relation("CalendarShareViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, viewerId])
+  @@index([viewerId])
+}
+
+model CalendarEventParticipant {
+  id        String          @id @default(cuid())
+  eventId   String
+  userId    String
+  role      ParticipantRole @default(MEMBER)
+  status    InviteStatus    @default(INVITED)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  event     CalendarEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId, status])
+}
+
+// =========================================================================
+// Sprint 4: Direct / Group Chat + Supabase Realtime + @Star Bill Split
+// =========================================================================
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum SenderType {
+  USER
+  AI
+}
+
+enum MemberRole {
+  ADMIN
+  MEMBER
+}
+
+enum SplitType {
+  EQUAL
+  EXACT
+}
+
+model Conversation {
+  id        String               @id @default(cuid())
+  type      ConversationType     @default(DIRECT)
+  title     String?
+  createdBy String
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  members   ConversationMember[]
+  messages  Message[]
+  expenses  GroupExpense[]
+
+  @@index([updatedAt])
+}
+
+model ConversationMember {
+  id             String       @id @default(cuid())
+  conversationId String
+  userId         String
+  role           MemberRole   @default(MEMBER)
+  lastReadAt     DateTime?
+  joinedAt       DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  senderId       String?
+  senderType     SenderType   @default(USER)
+  content        String
+  replyToPhotoId String?
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  replyToPhoto   DiaryPhoto?  @relation(fields: [replyToPhotoId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([replyToPhotoId])
+}
+
+model GroupExpense {
+  id             String              @id @default(cuid())
+  conversationId String
+  paidByUserId   String
+  title          String
+  amount         Float
+  splitType      SplitType           @default(EQUAL)
+  note           String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  conversation   Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  paidBy         User                @relation("GroupExpensePayer", fields: [paidByUserId], references: [id], onDelete: Cascade)
+  shares         GroupExpenseShare[]
+
+  @@index([conversationId, createdAt])
+}
+
+model GroupExpenseShare {
+  id          String       @id @default(cuid())
+  expenseId   String
+  userId      String
+  shareAmount Float
+  settled     Boolean      @default(false)
+  settledAt   DateTime?
+  expense     GroupExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([expenseId, userId])
+  @@index([userId, settled])
 }

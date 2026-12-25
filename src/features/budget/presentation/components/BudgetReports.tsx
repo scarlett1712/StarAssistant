@@ -21,6 +21,7 @@ import { colors } from "@/shared/theme/tokens";
 import { SegmentedControl } from "@/shared/ui/components";
 import { formatDayMonth, formatVND } from "@/shared/i18n/format";
 import { useTranslations } from "next-intl";
+import { FinanceInsightsCard } from "./FinanceInsightsCard";
 
 interface BudgetReportsProps {
   reportRange: "week" | "month" | "year";
@@ -218,6 +219,9 @@ export function BudgetReports({
           </div>
         </div>
       </div>
+
+      {/* Sprint 1: Smart Finance Insights & link to Monthly Brief */}
+      <FinanceInsightsCard year={currentYear} month={currentMonth} />
     </motion.div>
   );
 }

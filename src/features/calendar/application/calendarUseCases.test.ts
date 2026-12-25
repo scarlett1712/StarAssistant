@@ -43,6 +43,7 @@ const event: CalendarEvent = {
   color: null,
   notification: false,
   noteColor: null,
+  visibility: "DEFAULT",
   recurrence: "DAILY",
   recurrenceEnd: null,
   createdAt: NOW,
