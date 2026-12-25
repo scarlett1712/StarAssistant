@@ -16,10 +16,17 @@ export interface RunningBalanceTransaction {
   occurredAt: string | Date;
 }
 
+const TYPE_ORDER: Record<TransactionKind, number> = {
+  INCOME: 0,
+  TRANSFER: 1,
+  EXPENSE: 2,
+};
+
 /**
- * Calculate running balances from the opening balance in chronological order, breaking timestamp ties by ID.
- * Each entry holds the balance of the relevant account: the destination for income and the source for
- * expenses and transfers. For transactions without an account, use the combined balance of all accounts.
+ * Calculate running balances from the opening balance in chronological order, breaking timestamp ties by
+ * transaction type (INCOME → TRANSFER → EXPENSE) so date-only logs never dip negative before same-day income,
+ * and finally by ID. Each entry holds the balance of the relevant account: the destination for income and the
+ * source for expenses and transfers. For transactions without an account, use the combined balance of all accounts.
  */
 export function runningBalances(
   accounts: readonly RunningBalanceAccount[],
@@ -35,9 +42,13 @@ export function runningBalances(
     return next;
   };
 
-  const ordered = [...transactions].sort(
-    (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime() || a.id.localeCompare(b.id),
-  );
+  const ordered = [...transactions].sort((a, b) => {
+    const diff = new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime();
+    if (diff !== 0) return diff;
+    const typeDiff = TYPE_ORDER[a.type] - TYPE_ORDER[b.type];
+    if (typeDiff !== 0) return typeDiff;
+    return a.id.localeCompare(b.id);
+  });
 
   const result = new Map<string, number>();
   for (const tx of ordered) {

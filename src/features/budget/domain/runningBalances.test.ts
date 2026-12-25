@@ -33,9 +33,19 @@ describe("runningBalances", () => {
     expect(result.get("i1")).toBe(570);
   });
 
-  it("orders same-time transactions by id", () => {
-    const result = runningBalances(accounts, [tx("b", "EXPENSE", 10, "cash", null, 1), tx("a", "EXPENSE", 20, "cash", null, 1)]);
+  it("orders same-time transactions with income before transfer before expense, then by id", () => {
+    const result = runningBalances(accounts, [
+      tx("b", "EXPENSE", 10, "cash", null, 1),
+      tx("a", "EXPENSE", 20, "cash", null, 1),
+    ]);
     expect(result.get("a")).toBe(80);
     expect(result.get("b")).toBe(70);
+
+    const mixed = runningBalances([{ id: "cash", balance: 0, startingBalance: 0 }], [
+      tx("a-exp", "EXPENSE", 50, "cash", null, 1),
+      tx("z-inc", "INCOME", 100, null, "cash", 1),
+    ]);
+    expect(mixed.get("z-inc")).toBe(100);
+    expect(mixed.get("a-exp")).toBe(50);
   });
 });

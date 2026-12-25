@@ -70,7 +70,7 @@ describe("meal use cases", () => {
 
     expect(vi.mocked(nutritionAiClient.complete).mock.calls[0][0].userPrompt).toContain('Món ăn: "Phở bò"');
     expect(mealRepository.update).toHaveBeenCalledWith("u1", "m1", { calories: 480 });
-    expect(result).toEqual({ success: true, meal: { ...meal, calories: 480 }, calories: 480, explanation: "Star nè 🍜" });
+    expect(result).toEqual({ success: true, source: "ai", meal: { ...meal, calories: 480 }, calories: 480, explanation: "Star nè 🍜" });
   });
 
   it("estimateMealCalories estimates by mealName without a mealId and saves nothing", async () => {
@@ -81,7 +81,7 @@ describe("meal use cases", () => {
     expect(mealRepository.findById).not.toHaveBeenCalled();
     expect(vi.mocked(nutritionAiClient.complete).mock.calls[0][0].userPrompt).toContain('Món ăn: "Bún chả"');
     expect(mealRepository.update).not.toHaveBeenCalled();
-    expect(result).toEqual({ success: true, calories: 350, explanation: "Ước lượng nhanh" });
+    expect(result).toEqual({ success: true, source: "ai", calories: 350, explanation: "Ước lượng nhanh" });
   });
 
   it("estimateMealCalories falls back to the heuristic when the AI fails", async () => {

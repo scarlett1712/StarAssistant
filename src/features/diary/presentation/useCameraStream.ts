@@ -68,7 +68,7 @@ export function useCameraStream({ active }: Options) {
 
   const switchCamera = () => setFacingMode((m) => (m === "user" ? "environment" : "user"));
 
-  /** The current video frame as a JPEG data URL, mirrored for the front camera so it matches the preview. Null if no frame yet. */
+  /** The current video frame as a JPEG data URL without mirroring. Null if no frame yet. */
   const takePhoto = (): string | null => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return null;
@@ -78,10 +78,6 @@ export function useCameraStream({ active }: Options) {
     canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    if (facingMode === "user") {
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-    }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL("image/jpeg", PHOTO_JPEG_QUALITY);
   };

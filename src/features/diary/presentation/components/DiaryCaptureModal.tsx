@@ -155,8 +155,8 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
       : null;
 
   const txTypeLabel = (type: Transaction["type"]) => {
-    if (type === "INCOME") return tc("budget.income");
-    if (type === "EXPENSE") return tc("budget.expense");
+    if (type === "INCOME") return tc("finance.income");
+    if (type === "EXPENSE") return tc("finance.expense");
     return tBudget("quickActions.transferAction");
   };
 
@@ -221,7 +221,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
               autoPlay
               playsInline
               muted
-              className={`h-full w-full object-cover ${facingMode === "user" ? "-scale-x-100" : ""}`}
+              className="h-full w-full object-cover"
             />
           )}
         </div>
@@ -448,7 +448,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                     </Field>
                     <Field label={tBudget("transactionModal.note")}>
                       <TextInput
-                        placeholder={tc("budget.notePlaceholder")}
+                        placeholder={tc("finance.notePlaceholder")}
                         value={txNote}
                         onChange={(e) => set("txNote", e.target.value)}
                       />

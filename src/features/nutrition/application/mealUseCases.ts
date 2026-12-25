@@ -64,15 +64,17 @@ export async function estimateMealCalories(userId: string, input: EstimateMealCa
   });
 
   let estimate = parseCalorieEstimate(text ?? "");
+  let source: "ai" | "heuristic" = "ai";
   if (estimate.calories <= 0) {
+    source = "heuristic";
     estimate = estimateCaloriesHeuristically(targetName, portionLabel, input.portionValue);
   }
 
   if (meal) {
     const updatedMeal = await mealRepository.update(userId, meal.id, { calories: estimate.calories });
-    return { success: true, meal: updatedMeal, calories: estimate.calories, explanation: estimate.explanation };
+    return { success: true, source, meal: updatedMeal, calories: estimate.calories, explanation: estimate.explanation };
   }
-  return { success: true, calories: estimate.calories, explanation: estimate.explanation };
+  return { success: true, source, calories: estimate.calories, explanation: estimate.explanation };
 }
 
 /** Suggest three portions with AI, falling back to the default portions on failure. */

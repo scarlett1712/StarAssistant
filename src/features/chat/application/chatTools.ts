@@ -179,6 +179,136 @@ export const CHAT_TOOLS = [
   {
     type: "function",
     function: {
+      name: "update_task",
+      description: "Sửa hoặc đánh dấu hoàn thành một công việc (task) đã có. Hãy gọi get_tasks_and_events trước để lấy đúng taskId.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID của nhiệm vụ cần sửa" },
+          title: { type: "string", description: "Tiêu đề mới (tùy chọn)" },
+          description: { type: "string", description: "Mô tả mới (tùy chọn)" },
+          dueAt: { type: "string", description: "Hạn chót mới dạng ISO 8601 kèm +07:00 (tùy chọn)" },
+          completed: { type: "boolean", description: "Đánh dấu hoàn thành (true) hoặc mở lại (false)" },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_task",
+      description: "Xóa một công việc (task) đã có. Hãy gọi get_tasks_and_events trước để lấy đúng id và xác nhận lại với người dùng nếu chưa rõ ràng.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID của nhiệm vụ cần xóa" },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_event",
+      description: "Sửa một sự kiện lịch trình đã có. Hãy gọi get_tasks_and_events trước để lấy đúng id.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID của sự kiện cần sửa" },
+          title: { type: "string", description: "Tiêu đề mới (tùy chọn)" },
+          description: { type: "string", description: "Mô tả mới (tùy chọn)" },
+          startAt: { type: "string", description: "Thời gian bắt đầu mới ISO 8601 kèm +07:00 (tùy chọn)" },
+          endAt: { type: "string", description: "Thời gian kết thúc mới ISO 8601 kèm +07:00 (tùy chọn)" },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_event",
+      description: "Xóa một sự kiện lịch trình đã có. Hãy gọi get_tasks_and_events trước để lấy đúng id.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID của sự kiện cần xóa" },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_meal",
+      description: "Sửa một bữa ăn đã ghi nhận. Hãy gọi get_nutrition_history trước để lấy đúng id.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID bữa ăn cần sửa" },
+          mealName: { type: "string", description: "Tên món mới (tùy chọn)" },
+          calories: { type: "number", description: "Số calo mới (tùy chọn)" },
+          grams: { type: "number", description: "Khối lượng gram mới (tùy chọn)" },
+          note: { type: "string", enum: ["Sáng", "Trưa", "Tối", "Vặt"], description: "Loại bữa ăn (tùy chọn)" },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_meal",
+      description: "Xóa một bữa ăn đã ghi nhận. Hãy gọi get_nutrition_history trước để lấy đúng id.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID bữa ăn cần xóa" },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_transaction",
+      description: "Sửa một giao dịch tài chính đã ghi nhận. Hãy gọi get_transaction_history trước để lấy đúng id và số tiền/loại/tài khoản hiện tại.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID giao dịch cần sửa" },
+          amount: { type: "number", description: "Số tiền giao dịch (VND)" },
+          type: { type: "string", enum: ["EXPENSE", "INCOME", "TRANSFER"], description: "Loại giao dịch" },
+          categoryName: { type: "string", description: "Tên danh mục phân loại (tùy chọn)" },
+          fromAccountName: { type: "string", description: "Tên tài khoản nguồn (tùy chọn)" },
+          toAccountName: { type: "string", description: "Tên tài khoản nhận (tùy chọn)" },
+          note: { type: "string", description: "Ghi chú mới (tùy chọn)" },
+        },
+        required: ["id", "amount", "type"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_transaction",
+      description: "Xóa một giao dịch tài chính đã ghi nhận và hoàn lại số dư ví. Hãy gọi get_transaction_history trước để lấy đúng id.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID giao dịch cần xóa" },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "search_web",
       description: "Tìm kiếm thông tin thời gian thực trên Internet, báo chí và tin tức: sự kiện đang diễn ra, tin tức thời sự, thời tiết, địa điểm, sự kiện tại các tỉnh thành (ví dụ: 'sự kiện Hà Nội', 'thời tiết hôm nay', 'tin tức mới')",
       parameters: {

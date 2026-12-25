@@ -1,18 +1,29 @@
 import { addMonths } from "date-fns";
 import {
   createTransaction,
+  deleteTransaction,
   findOrCreateAccountByName,
   findOrCreateCategoryByName,
+  updateTransaction,
 } from "@/features/budget/application/budgetUseCases";
 import { TRANSACTION_TYPES, type TransactionKind } from "@/features/budget/domain/balance";
-import { createCalendarEvent } from "@/features/calendar/application/calendarUseCases";
-import { createMealEntry, listMealsSince } from "@/features/nutrition/application/mealUseCases";
+import {
+  createCalendarEvent,
+  deleteCalendarEvent,
+  updateCalendarEvent,
+} from "@/features/calendar/application/calendarUseCases";
+import {
+  createMealEntry,
+  deleteMealEntry,
+  listMealsSince,
+  updateMealEntry,
+} from "@/features/nutrition/application/mealUseCases";
 import { getHealthProfile, recalculateProfileGoals } from "@/features/profile/application/profileUseCases";
-import { createTask } from "@/features/tasks/application/taskUseCases";
+import { createTask, deleteTask, updateTask } from "@/features/tasks/application/taskUseCases";
 import { logWater } from "@/features/water/application/waterUseCases";
-import { createCalendarEventSchema } from "@/features/calendar/application/calendarSchemas";
-import { createMealSchema } from "@/features/nutrition/application/mealSchemas";
-import { createTaskSchema } from "@/features/tasks/application/taskSchemas";
+import { createCalendarEventSchema, updateCalendarEventSchema } from "@/features/calendar/application/calendarSchemas";
+import { createMealSchema, updateMealSchema } from "@/features/nutrition/application/mealSchemas";
+import { createTaskSchema, updateTaskSchema } from "@/features/tasks/application/taskSchemas";
 import { logWaterSchema } from "@/features/water/application/waterSchemas";
 import { defaultSeriesWindow, generateRecurringInstances } from "@/shared/domain/recurrence";
 import { AGE_YEARS, HEIGHT_CM, MAX_MONEY_VND, WEIGHT_KG, isWithin } from "@/shared/domain/limits";
@@ -191,6 +202,110 @@ const handlers = {
       count: transactions.length,
       transactions,
     };
+  },
+  async update_task({ args, userId, sessionId }) {
+    const id = str(args.id);
+    if (!id) return { error: "Thiếu ID nhiệm vụ" };
+    const parsed = updateTaskSchema.safeParse({
+      id,
+      title: str(args.title),
+      description: args.description !== undefined ? str(args.description) ?? null : undefined,
+      dueAt: args.dueAt ? withAppOffset(args.dueAt) : undefined,
+      completed: typeof args.completed === "boolean" ? args.completed : undefined,
+    });
+    if (!parsed.success) return invalidArgs(parsed.error);
+    const updated = await updateTask(userId, parsed.data);
+    if (updated) await chatRepository.logAction(sessionId, "UPDATE_TASK", updated);
+    return { success: true, task: updated, message: "Đã cập nhật nhiệm vụ rồi nha! ✨" };
+  },
+  async delete_task({ args, userId, sessionId }) {
+    const id = str(args.id);
+    if (!id) return { error: "Thiếu ID nhiệm vụ" };
+    await deleteTask(userId, id);
+    await chatRepository.logAction(sessionId, "DELETE_TASK", { id });
+    return { success: true, id, message: "Đã xóa nhiệm vụ xong rồi nha! 🗑️" };
+  },
+  async update_event({ args, userId, sessionId }) {
+    const id = str(args.id);
+    if (!id) return { error: "Thiếu ID sự kiện" };
+    const parsed = updateCalendarEventSchema.safeParse({
+      id,
+      title: str(args.title),
+      description: args.description !== undefined ? str(args.description) ?? null : undefined,
+      startAt: args.startAt ? withAppOffset(args.startAt) : undefined,
+      endAt: args.endAt ? withAppOffset(args.endAt) : undefined,
+    });
+    if (!parsed.success) return invalidArgs(parsed.error);
+    const updated = await updateCalendarEvent(userId, parsed.data);
+    if (updated) await chatRepository.logAction(sessionId, "UPDATE_EVENT", updated);
+    return { success: true, event: updated, message: "Đã cập nhật sự kiện lịch trình rồi nha! 📅" };
+  },
+  async delete_event({ args, userId, sessionId }) {
+    const id = str(args.id);
+    if (!id) return { error: "Thiếu ID sự kiện" };
+    await deleteCalendarEvent(userId, id, "all");
+    await chatRepository.logAction(sessionId, "DELETE_EVENT", { id });
+    return { success: true, id, message: "Đã xóa sự kiện khỏi lịch trình rồi nha! 🗑️" };
+  },
+  async update_meal({ args, userId, sessionId }) {
+    const id = str(args.id);
+    if (!id) return { error: "Thiếu ID bữa ăn" };
+    const parsed = updateMealSchema.safeParse({
+      mealName: str(args.mealName),
+      calories: args.calories !== undefined ? Number(args.calories) : undefined,
+      grams: args.grams !== undefined ? Number(args.grams) : undefined,
+      note: str(args.note),
+    });
+    if (!parsed.success) return invalidArgs(parsed.error);
+    const updated = await updateMealEntry(userId, id, parsed.data);
+    await chatRepository.logAction(sessionId, "UPDATE_MEAL", updated);
+    return { success: true, meal: updated, message: "Đã cập nhật bữa ăn rồi nha! 🍽️" };
+  },
+  async delete_meal({ args, userId, sessionId }) {
+    const id = str(args.id);
+    if (!id) return { error: "Thiếu ID bữa ăn" };
+    await deleteMealEntry(userId, id);
+    await chatRepository.logAction(sessionId, "DELETE_MEAL", { id });
+    return { success: true, id, message: "Đã xóa bữa ăn rồi nha! 🗑️" };
+  },
+  async update_transaction({ args, userId, sessionId }) {
+    const id = str(args.id);
+    const value = Number(args.amount);
+    if (!id) return { error: "Thiếu ID giao dịch" };
+    if (!args.amount || !Number.isSafeInteger(value) || value <= 0 || value > MAX_MONEY_VND) {
+      return { error: "Số tiền không hợp lệ (cần là số nguyên đồng, lớn hơn 0)" };
+    }
+    if (!isTransactionKind(args.type)) {
+      return { error: "Phân loại không hợp lệ" };
+    }
+    const type = args.type;
+    const categoryName = str(args.categoryName);
+    const fromAccountName = str(args.fromAccountName);
+    const toAccountName = str(args.toAccountName);
+    const fromAccount =
+      type !== "INCOME" && fromAccountName ? await findOrCreateAccountByName(userId, fromAccountName) : null;
+    const toAccount =
+      type !== "EXPENSE" && toAccountName ? await findOrCreateAccountByName(userId, toAccountName) : null;
+    const category =
+      type !== "TRANSFER" && categoryName ? await findOrCreateCategoryByName(userId, categoryName, type) : null;
+    const updated = await updateTransaction(userId, {
+      id,
+      amount: value,
+      type,
+      categoryId: category?.id,
+      fromAccountId: fromAccount?.id,
+      toAccountId: toAccount?.id,
+      note: str(args.note),
+    });
+    await chatRepository.logAction(sessionId, "UPDATE_TRANSACTION", updated);
+    return { success: true, transaction: updated, message: "Đã cập nhật giao dịch và tính lại số dư ví rồi nha! 💰" };
+  },
+  async delete_transaction({ args, userId, sessionId }) {
+    const id = str(args.id);
+    if (!id) return { error: "Thiếu ID giao dịch" };
+    await deleteTransaction(userId, id);
+    await chatRepository.logAction(sessionId, "DELETE_TRANSACTION", { id });
+    return { success: true, id, message: "Đã xóa giao dịch và hoàn lại số dư ví rồi nha! 🗑️" };
   },
   async search_web({ args }) {
     const query = String(args.query || "").trim();
