@@ -53,7 +53,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
   const [isSaving, setIsSaving] = useState(false);
 
   // The camera runs while the dialog is open and no photo has been taken yet.
-  const { videoRef, facingMode, cameraError, switchCamera, takePhoto, stopCamera } = useCameraStream({ active: open && !imageData });
+  const { videoRef, cameraError, switchCamera, takePhoto, stopCamera } = useCameraStream({ active: open && !imageData });
 
   // Recent items & budget metadata
   const [recentMeals, setRecentMeals] = useState<RecentMeal[]>([]);
