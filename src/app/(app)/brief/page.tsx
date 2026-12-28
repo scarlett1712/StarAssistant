@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Calendar, Camera, ChevronLeft, ChevronRight, Sparkles, UtensilsCrossed, Wallet } from "lucide-react";
 import { apiRequest } from "@/shared/client/api";
+import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, Spinner } from "@/shared/ui/components";
@@ -24,10 +25,18 @@ export default function MonthlyBriefPage() {
   const [regenerating, setRegenerating] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = `brief:${year}-${month}`;
+    const cached = getCachedData<BriefResponse>(cacheKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await apiRequest<BriefResponse>(withQuery(API_ROUTES.monthlyBrief, { year, month }));
       setData(res);
+      setCachedData(cacheKey, res);
     } finally {
       setLoading(false);
     }

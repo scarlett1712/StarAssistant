@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { ChevronLeft, ChevronRight, MessageCircle, Plus, Send, Sparkles, Users, Wallet } from "lucide-react";
 import { apiRequest } from "@/shared/client/api";
+import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
 import { API_ROUTES } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, TextInput, useToast } from "@/shared/ui/components";
@@ -74,14 +75,29 @@ export default function MessagesPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const loadConvs = useCallback(async () => {
+    const cached = getCachedData<Conversation[]>("messages:convs");
+    if (cached) {
+      setConversations(cached);
+      if (!selectedId && cached[0]) setSelectedId(cached[0].id);
+    }
     const list = await apiRequest<Conversation[]>(API_ROUTES.conversations);
     const sorted = sortByLatest(list);
     setConversations(sorted);
+    setCachedData("messages:convs", sorted);
     if (!selectedId && sorted[0]) setSelectedId(sorted[0].id);
   }, [selectedId]);
 
   const loadMessages = useCallback(async (id: string) => {
+    const cacheKey = `messages:thread:${id}`;
+    const cached = getCachedData<ChatMsg[]>(cacheKey);
+    if (cached) {
+      setMessages((prev) => {
+        if (prev.length > 0 && prev.some((m) => m.id.startsWith("temp-"))) return prev;
+        return cached;
+      });
+    }
     const list = await apiRequest<ChatMsg[]>(`${API_ROUTES.conversations}/${id}/messages`);
+    setCachedData(cacheKey, list);
     setMessages((prev) => {
       // Preserve any in-flight optimistic messages not yet returned from server.
       const pending = prev.filter((m) => m.id.startsWith("temp-"));
@@ -90,8 +106,12 @@ export default function MessagesPage() {
   }, []);
 
   const loadExpenses = useCallback(async (id: string) => {
+    const cacheKey = `messages:expenses:${id}`;
+    const cached = getCachedData<GroupExpenseData>(cacheKey);
+    if (cached) setExpenseData(cached);
     const data = await apiRequest<GroupExpenseData>(`${API_ROUTES.conversations}/${id}/expenses`);
     setExpenseData(data);
+    setCachedData(cacheKey, data);
   }, []);
 
   useEffect(() => {

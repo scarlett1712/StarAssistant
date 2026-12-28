@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, Camera, Check, MessageCircle, Search, Trash2, UserPlus, Users, UtensilsCrossed, Wallet, X } from "lucide-react";
 import { apiRequest } from "@/shared/client/api";
+import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
 import { API_ROUTES, diaryPhotoImageUrl, ROUTES, withQuery } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, SegmentedControl, TextInput, useToast } from "@/shared/ui/components";
@@ -84,6 +85,15 @@ export default function FriendsPage() {
   const [friendCalLevel, setFriendCalLevel] = useState<string>("NONE");
 
   const load = useCallback(async () => {
+    const cachedF = getCachedData<{ friends: FriendItem[]; incoming: FriendItem[]; outgoing: FriendItem[] }>("friends:list");
+    const cachedRules = getCachedData<Record<string, "NONE" | "BUSY_ONLY" | "FULL">>("friends:rules");
+    if (cachedF) {
+      setFriends(cachedF.friends || []);
+      setIncoming(cachedF.incoming || []);
+      setOutgoing(cachedF.outgoing || []);
+    }
+    if (cachedRules) setRules(cachedRules);
+
     const [fData, calData] = await Promise.all([
       apiRequest<{ friends: FriendItem[]; incoming: FriendItem[]; outgoing: FriendItem[] }>(API_ROUTES.friends.root),
       apiRequest<{ outgoingRules: ShareRule[] }>(API_ROUTES.calendarFriends).catch(() => ({ outgoingRules: [] })),
@@ -94,16 +104,24 @@ export default function FriendsPage() {
     const map: Record<string, "NONE" | "BUSY_ONLY" | "FULL"> = {};
     for (const r of calData.outgoingRules || []) map[r.viewerId] = r.level;
     setRules(map);
+    setCachedData("friends:list", fData);
+    setCachedData("friends:rules", map);
   }, []);
 
   const loadFeed = useCallback(async () => {
+    const cached = getCachedData<FeedPhoto[]>("friends:feed");
+    if (cached) setFeed(cached);
     const list = await apiRequest<FeedPhoto[]>(withQuery(API_ROUTES.diary.feed, { limit: 40 })).catch(() => []);
     setFeed(list);
+    setCachedData("friends:feed", list);
   }, []);
 
   const loadInvites = useCallback(async () => {
+    const cached = getCachedData<CalendarInvite[]>("friends:invites");
+    if (cached) setInvites(cached);
     const list = await apiRequest<CalendarInvite[]>(API_ROUTES.calendarInvites).catch(() => []);
     setInvites(list);
+    setCachedData("friends:invites", list);
   }, []);
 
   const loadFriendCalendar = useCallback(async (friendId: string) => {
