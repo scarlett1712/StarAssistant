@@ -23,6 +23,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
   const tApp = useTranslations("app");
   const pathname = usePathname();
   const [friendBadge, setFriendBadge] = useState(0);
+  const [messageBadge, setMessageBadge] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -30,11 +31,14 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
       Promise.all([
         apiRequest<{ incoming: unknown[] }>(API_ROUTES.friends.root).catch(() => ({ incoming: [] })),
         apiRequest<{ status: string }[]>(API_ROUTES.calendarInvites).catch(() => []),
-      ]).then(([f, inv]) => {
+        apiRequest<{ hasUnread?: boolean }[]>(API_ROUTES.conversations).catch(() => []),
+      ]).then(([f, inv, convs]) => {
         if (!active) return;
         const incomingFriends = f?.incoming?.length ?? 0;
         const pendingInvites = Array.isArray(inv) ? inv.filter((i) => i.status === "INVITED").length : 0;
+        const unreadConvs = Array.isArray(convs) ? convs.filter((c) => c.hasUnread).length : 0;
         setFriendBadge(incomingFriends + pendingInvites);
+        setMessageBadge(unreadConvs);
       });
     };
     fetchCount();
@@ -71,6 +75,12 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
           {sidebarLinks.map((link) => {
             const Icon = link.icon;
             const isActive = isRouteActive(pathname, link.href);
+            const badge =
+              link.href === ROUTES.friends
+                ? friendBadge
+                : link.href === ROUTES.messages
+                  ? messageBadge
+                  : 0;
             return (
               <Link
                 key={link.href}
@@ -88,17 +98,15 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
                 aria-label={isCollapsed ? tShell(link.labelKey) : undefined}
                 aria-current={isActive ? "page" : undefined}
               >
-                <Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${isActive ? "text-fg-accent" : "text-fg-subtle group-hover:text-fg-accent"}`} />
-                {!isCollapsed && <span className="flex-1">{tShell(link.labelKey)}</span>}
-                {link.href === ROUTES.friends && friendBadge > 0 && (
-                  <span
-                    className={`inline-flex items-center justify-center rounded-full bg-danger text-white text-2xs font-black min-w-[18px] h-[18px] px-1 ${
-                      isCollapsed ? "absolute top-2 right-2" : ""
-                    }`}
-                  >
-                    {friendBadge > 9 ? "9+" : friendBadge}
-                  </span>
-                )}
+                <span className="relative inline-flex shrink-0">
+                  <Icon aria-hidden="true" className={`h-5 w-5 ${isActive ? "text-fg-accent" : "text-fg-subtle group-hover:text-fg-accent"}`} />
+                  {badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2 inline-flex items-center justify-center rounded-full bg-danger text-white text-2xs font-black min-w-[16px] h-4 px-1 leading-none ring-2 ring-white">
+                      {badge > 9 ? "9+" : badge}
+                    </span>
+                  )}
+                </span>
+                {!isCollapsed && <span>{tShell(link.labelKey)}</span>}
               </Link>
             );
           })}

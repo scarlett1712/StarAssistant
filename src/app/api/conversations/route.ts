@@ -12,11 +12,21 @@ const createSchema = z.object({
 
 export const GET = withUser(async (_req, userId) => {
   const conversations = await socialRepository.findUserConversations(userId);
-  return conversations.map((c) => ({
-    ...c,
-    lastMessage: c.messages[0] ?? null,
-    messages: undefined,
-  }));
+  return conversations.map((c) => {
+    const lastMessage = c.messages[0] ?? null;
+    const me = c.members.find((m) => m.userId === userId);
+    const hasUnread = Boolean(
+      lastMessage &&
+      lastMessage.senderId !== userId &&
+      (!me?.lastReadAt || new Date(lastMessage.createdAt) > new Date(me.lastReadAt)),
+    );
+    return {
+      ...c,
+      lastMessage,
+      hasUnread,
+      messages: undefined,
+    };
+  });
 });
 
 export const POST = withUser(async (req, userId) => {
