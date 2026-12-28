@@ -28,9 +28,13 @@ import { UserSettingsProvider } from "@/shared/client/settingsContext";
 /** Page-specific header title and subtitle. */
 const pageHeaders = [
   { route: ROUTES.dashboard, titleKey: "nav.dashboard", subtitleKey: "header.subtitle.dashboard" },
+  { route: ROUTES.diary, titleKey: "nav.diary", subtitleKey: "header.subtitle.diary" },
   { route: ROUTES.nutrition, titleKey: "nav.nutrition", subtitleKey: "header.subtitle.nutrition" },
   { route: ROUTES.calendar, titleKey: "nav.calendar", subtitleKey: "header.subtitle.calendar" },
   { route: ROUTES.budget, titleKey: "nav.budget", subtitleKey: "header.subtitle.budget" },
+  { route: ROUTES.friends, titleKey: "nav.friends", subtitleKey: "header.subtitle.friends" },
+  { route: ROUTES.messages, titleKey: "nav.messages", subtitleKey: "header.subtitle.messages" },
+  { route: ROUTES.brief, titleKey: "nav.brief", subtitleKey: "header.subtitle.brief" },
   { route: ROUTES.chat, titleKey: "header.chatTitle", subtitleKey: "header.subtitle.chat" },
 ] as const;
 

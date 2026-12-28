@@ -163,6 +163,7 @@
       "budget": "Xèng xèng",
       "friends": "Bạn bè",
       "messages": "Nhắn tin",
+      "brief": "Star Monthly Brief",
       "chat": "Chat chat"
     },
     "a11y": {
@@ -186,9 +187,13 @@
       "separator": "•",
       "subtitle": {
         "dashboard": "Năng lượng bùng nổ nào!!",
+        "diary": "Lưu giữ khoảnh khắc & cảm xúc mỗi ngày",
         "nutrition": "Ăn uống điều độ, uống nước đủ đầy",
         "calendar": "Sắp xếp lịch trình & quản lý công việc",
         "budget": "Quản lý chi tiêu hợp lý",
+        "friends": "Kết nối bạn bè, chia sẻ Locket & lịch chung",
+        "messages": "Trò chuyện cùng bạn bè & gọi @Star",
+        "brief": "Tổng kết Locket, ăn uống, lịch & tài chính",
         "chat": "Trò chuyện cùng trợ lý Star",
         "fallback": "Trợ lý sức khỏe của bạn"
       },
