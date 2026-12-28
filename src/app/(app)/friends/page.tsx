@@ -90,6 +90,7 @@ export default function FriendsPage() {
   const [feedAuthorFilter, setFeedAuthorFilter] = useState<string | null>(null);
 
   const [invites, setInvites] = useState<CalendarInvite[]>([]);
+  const [unreadConvs, setUnreadConvs] = useState(0);
   const [selectedCalFriendId, setSelectedCalFriendId] = useState<string | null>(null);
   const [calMonthDate, setCalMonthDate] = useState(() => new Date());
   const [calSearch, setCalSearch] = useState("");
@@ -106,13 +107,15 @@ export default function FriendsPage() {
     }
     if (cachedRules) setRules(cachedRules);
 
-    const [fData, calData] = await Promise.all([
+    const [fData, calData, convData] = await Promise.all([
       apiRequest<{ friends: FriendItem[]; incoming: FriendItem[]; outgoing: FriendItem[] }>(API_ROUTES.friends.root),
       apiRequest<{ outgoingRules: ShareRule[] }>(API_ROUTES.calendarFriends).catch(() => ({ outgoingRules: [] })),
+      apiRequest<{ hasUnread?: boolean }[]>(API_ROUTES.conversations).catch(() => []),
     ]);
     setFriends(fData.friends || []);
     setIncoming(fData.incoming || []);
     setOutgoing(fData.outgoing || []);
+    setUnreadConvs(Array.isArray(convData) ? convData.filter((c) => c.hasUnread).length : 0);
     const map: Record<string, "NONE" | "BUSY_ONLY" | "FULL"> = {};
     for (const r of calData.outgoingRules || []) map[r.viewerId] = r.level;
     setRules(map);
@@ -249,17 +252,31 @@ export default function FriendsPage() {
           </h1>
           <p className="text-sm text-gray-500">Tìm bạn qua tên/email, xem Locket & lịch chung của bạn bè</p>
         </div>
-        <SegmentedControl
-          surface="white"
-          options={[
-            { value: "friends", label: "Bạn bè" },
-            { value: "feed", label: "Locket" },
-            { value: "calendar", label: "Lịch chung" },
-          ]}
-          value={tab}
-          onChange={setTab}
-          className="w-full sm:w-80"
-        />
+        <div className="flex items-center flex-wrap gap-2">
+          <Link
+            href={ROUTES.messages}
+            className="relative inline-flex items-center gap-1.5 rounded-full bg-white border border-purple-100 px-4 py-2 text-xs font-black text-primary shadow-sm hover:bg-purple-50 transition"
+          >
+            <MessageCircle className="h-4 w-4" />
+            Nhắn tin
+            {unreadConvs > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center rounded-full bg-danger text-white text-2xs font-black min-w-[18px] h-[18px] px-1">
+                {unreadConvs > 9 ? "9+" : unreadConvs}
+              </span>
+            )}
+          </Link>
+          <SegmentedControl
+            surface="white"
+            options={[
+              { value: "friends", label: "Bạn bè" },
+              { value: "feed", label: "Locket" },
+              { value: "calendar", label: "Lịch chung" },
+            ]}
+            value={tab}
+            onChange={setTab}
+            className="w-full sm:w-80"
+          />
+        </div>
       </div>
 
       {tab === "friends" && (

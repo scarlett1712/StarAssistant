@@ -23,7 +23,6 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
   const tApp = useTranslations("app");
   const pathname = usePathname();
   const [friendBadge, setFriendBadge] = useState(0);
-  const [messageBadge, setMessageBadge] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -37,8 +36,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
         const incomingFriends = f?.incoming?.length ?? 0;
         const pendingInvites = Array.isArray(inv) ? inv.filter((i) => i.status === "INVITED").length : 0;
         const unreadConvs = Array.isArray(convs) ? convs.filter((c) => c.hasUnread).length : 0;
-        setFriendBadge(incomingFriends + pendingInvites);
-        setMessageBadge(unreadConvs);
+        setFriendBadge(incomingFriends + pendingInvites + unreadConvs);
       });
     };
     fetchCount();
@@ -75,12 +73,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
           {sidebarLinks.map((link) => {
             const Icon = link.icon;
             const isActive = isRouteActive(pathname, link.href);
-            const badge =
-              link.href === ROUTES.friends
-                ? friendBadge
-                : link.href === ROUTES.messages
-                  ? messageBadge
-                  : 0;
+            const badge = link.href === ROUTES.friends ? friendBadge : 0;
             return (
               <Link
                 key={link.href}
