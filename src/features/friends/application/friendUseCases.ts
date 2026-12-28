@@ -1,4 +1,6 @@
 import { badRequest, notFound } from "@/shared/application/errors";
+import { ROUTES } from "@/shared/config/routes";
+import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { friendRepository } from "../infrastructure/friendRepository";
 
 export function maskEmail(email: string): string {
@@ -98,7 +100,17 @@ export async function sendFriendRequest(userId: string, targetUserId: string) {
     return existing;
   }
 
-  return friendRepository.createPending(userId, targetUserId);
+  const created = await friendRepository.createPending(userId, targetUserId);
+  friendRepository.findUserById(userId).then((sender) => {
+    const senderName = sender?.name || sender?.username || "Ai đó";
+    sendPushToUser(targetUserId, {
+      title: "Lời mời kết bạn mới",
+      body: `${senderName} đã gửi lời mời kết bạn cho bạn`,
+      tag: `friend-${created.id}`,
+      data: { url: ROUTES.friends },
+    }).catch(() => undefined);
+  }).catch(() => undefined);
+  return created;
 }
 
 export async function respondFriendRequest(

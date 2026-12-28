@@ -2,6 +2,8 @@ import { z } from "zod";
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
 import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { badRequest, notFound } from "@/shared/application/errors";
+import { ROUTES } from "@/shared/config/routes";
+import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { readJson, withUser } from "@/shared/presentation/http";
 
 const inviteSchema = z.object({
@@ -25,7 +27,16 @@ export const POST = withUser(async (req, userId) => {
   const validIds = body.userIds.filter((id) => friendIds.includes(id));
   if (validIds.length === 0) throw badRequest("common.invalidData");
 
-  return socialRepository.createEventInvites(event.id, validIds);
+  const created = await socialRepository.createEventInvites(event.id, validIds);
+  for (const uid of validIds) {
+    sendPushToUser(uid, {
+      title: "Lời mời lịch chung mới",
+      body: `Bạn được mời tham gia "${event.title}"`,
+      tag: `cal-invite-${event.id}`,
+      data: { url: ROUTES.friends },
+    }).catch(() => undefined);
+  }
+  return created;
 });
 
 export const PATCH = withUser(async (req, userId) => {

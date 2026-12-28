@@ -49,7 +49,7 @@ export const friendRepository = {
   },
 
   findUserById(id: string) {
-    return db.user.findUnique({ where: { id }, select: { id: true } });
+    return db.user.findUnique({ where: { id }, select: { id: true, name: true, username: true } });
   },
 
   findBetween(userId: string, targetUserId: string) {

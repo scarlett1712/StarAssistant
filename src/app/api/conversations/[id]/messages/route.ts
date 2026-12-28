@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { notFound } from "@/shared/application/errors";
+import { ROUTES } from "@/shared/config/routes";
 import { postChatCompletion } from "@/shared/infrastructure/llmGateway";
 import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
+import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { readJson, withUser } from "@/shared/presentation/http";
 
 const sendSchema = z.object({
@@ -48,6 +50,24 @@ export const POST = withUser(async (req, userId) => {
   await broadcastSupabaseEvent(`conversation:${conversationId}`, "new_message", {
     message: userMessage,
   });
+
+  // Notify all other conversation members via Web Push (non-blocking).
+  socialRepository
+    .listConversationMembers(conversationId)
+    .then((members) => {
+      const senderName = userMessage.sender?.name || userMessage.sender?.username || "Bạn bè";
+      const preview = body.content.length > 80 ? `${body.content.slice(0, 80)}…` : body.content;
+      for (const m of members) {
+        if (m.userId === userId) continue;
+        sendPushToUser(m.userId, {
+          title: `Tin nhắn từ ${senderName}`,
+          body: preview,
+          tag: `msg-${conversationId}`,
+          data: { url: ROUTES.messages },
+        }).catch(() => undefined);
+      }
+    })
+    .catch(() => undefined);
 
   const shouldCallAi = body.askAi === true || /@star\b/i.test(body.content);
   let aiMessage = null;
