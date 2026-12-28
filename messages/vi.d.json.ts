@@ -1265,7 +1265,7 @@ declare const messages: {
   },
   "diary": {
     "screen": {
-      "title": "Nhật ký khoảnh khắc",
+      "title": "Nhật ký",
       "subtitle": "Chụp lại từng khoảnh khắc trong ngày và lưu giữ câu chuyện của bạn",
       "captureBtn": "Chụp / Thêm ảnh",
       "photosTab": "Khoảnh khắc ({count})",
