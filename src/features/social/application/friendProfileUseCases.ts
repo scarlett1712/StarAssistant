@@ -11,20 +11,18 @@ const PROFILE_PHOTO_LIMIT = 30;
 
 /** A friend's profile page: identity, the photos and events shared with the viewer. Also opens the user's own page. */
 export async function getFriendProfile(viewerId: string, profileId: string, range: CalendarRange, busyColor: string) {
-  const friendIds = await getAcceptedFriendIds(viewerId);
   const isSelf = profileId === viewerId;
-  if (!isSelf && !friendIds.includes(profileId)) throw notFound("common.notFound");
-
-  const user = await userSummaryRepository.findUserSummary(profileId);
-  if (!user) throw notFound("common.notFound");
-
-  const [photos, calendarLevel, events] = await Promise.all([
+  // Loaded together to save two round trips. Nothing is returned until the friendship check below has passed.
+  const [friendIds, user, photos, calendarLevel, events] = await Promise.all([
+    getAcceptedFriendIds(viewerId),
+    userSummaryRepository.findUserSummary(profileId),
     isSelf
       ? sharedDiaryRepository.findFeedPhotos(viewerId, [], PROFILE_PHOTO_LIMIT)
       : sharedDiaryRepository.findFriendVisiblePhotos(profileId, viewerId, PROFILE_PHOTO_LIMIT),
     isSelf ? ("FULL" as const) : grantedLevel(profileId, viewerId),
     sharedCalendarRepository.findSharedCalendarEvents(profileId, range.start, range.end),
   ]);
+  if (!user || (!isSelf && !friendIds.includes(profileId))) throw notFound("common.notFound");
 
   return {
     user,

@@ -57,6 +57,7 @@ vi.mock("../../infrastructure/userSummaryRepository", () => ({
 
 import { countIncomingRequests } from "@/features/friends/application/friendUseCases";
 import { postChatCompletion } from "@/shared/infrastructure/llmGateway";
+import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { conversationRepository } from "../../infrastructure/conversationRepository";
 import { groupExpenseRepository } from "../../infrastructure/groupExpenseRepository";
@@ -145,8 +146,24 @@ describe("conversations", () => {
   });
 
   it("đọc tin nhắn thì đánh dấu đã đọc", async () => {
-    expect((await send(getMessages, "conversations/c1/messages")).data).toEqual([{ id: "m1" }]);
+    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([{ id: "m1", senderId: "b", createdAt: at(2) }] as never);
+    expect((await send(getMessages, "conversations/c1/messages")).data).toMatchObject([{ id: "m1" }]);
     expect(conversationRepository.markConversationRead).toHaveBeenCalledWith("membership");
+  });
+
+  it("không ghi lại khi không có gì mới để đọc", async () => {
+    vi.mocked(conversationRepository.findConversationMember).mockResolvedValueOnce({ id: "membership", lastReadAt: at(3) } as never);
+    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([{ id: "m1", senderId: "b", createdAt: at(2) }] as never);
+    await send(getMessages, "conversations/c1/messages");
+    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([{ id: "m2", senderId: "me", createdAt: at(2) }] as never);
+    await send(getMessages, "conversations/c1/messages");
+    expect(conversationRepository.markConversationRead).not.toHaveBeenCalled();
+  });
+
+  it("trả lời người gửi mà không chờ Supabase", async () => {
+    vi.mocked(broadcastSupabaseEvent).mockReturnValueOnce(new Promise(() => undefined));
+    expect((await send(postMessage, "conversations/c1/messages", { content: "hi" })).data.message.content).toBe("hi");
+    expect(conversationRepository.touchConversation).toHaveBeenCalledWith("c1");
   });
 
   it("gửi tin báo cho thành viên khác và không gọi AI khi không được nhắc", async () => {
@@ -256,6 +273,11 @@ describe("shared diary and profile", () => {
     const { data } = await send(getFeed, "diary/feed?limit=999");
     expect(sharedDiaryRepository.findFeedPhotos).toHaveBeenCalledWith("me", ["b", "c"], 100);
     expect(data.map((p: { isOwner: boolean; transaction: { amount: number | null } }) => [p.isOwner, p.transaction.amount])).toEqual([[false, null], [true, 50_000]]);
+  });
+
+  it("người lạ không nhận được sự kiện dù dữ liệu được tải song song", async () => {
+    vi.mocked(sharedCalendarRepository.findSharedCalendarEvents).mockResolvedValueOnce([calendarEvent("FULL")] as never);
+    expect((await send(getFriendsCalendar, "calendar/friends?friendId=stranger")).data).toEqual({ level: "NONE", events: [] });
   });
 
   it("chỉ chủ ảnh đổi được quyền xem", async () => {

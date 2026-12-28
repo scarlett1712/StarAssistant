@@ -1,4 +1,5 @@
 import { badRequest, notFound } from "@/shared/application/errors";
+import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
 import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
 import { calculateSettlements, splitEqual } from "../domain/billSplit";
 import { conversationRepository } from "../infrastructure/conversationRepository";
@@ -31,7 +32,7 @@ export async function createGroupExpense(conversationId: string, userId: string,
     note: input.note ?? null,
     shares,
   });
-  await broadcastExpenseUpdate(conversationId, { expenseId: expense.id });
+  broadcastExpenseUpdate(conversationId, { expenseId: expense.id });
   return expense;
 }
 
@@ -41,7 +42,7 @@ export async function settleShare(conversationId: string, input: SettleShareInpu
   if (!share) throw notFound("common.notFound");
 
   const updated = await groupExpenseRepository.updateGroupExpenseShare(share.id, input.settled);
-  await broadcastExpenseUpdate(conversationId, { shareId: updated.id });
+  broadcastExpenseUpdate(conversationId, { shareId: updated.id });
   return updated;
 }
 
@@ -58,5 +59,5 @@ function splitExpense(input: CreateGroupExpenseInput, memberIds: ReadonlySet<str
 }
 
 function broadcastExpenseUpdate(conversationId: string, payload: { expenseId: string } | { shareId: string }) {
-  return broadcastSupabaseEvent(conversationChannel(conversationId), "expense_updated", payload);
+  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), "expense_updated", payload));
 }

@@ -12,7 +12,14 @@ async function memberConversationId(url: string, userId: string): Promise<string
 }
 
 export const GET = withUser(
-  async (req, userId) => getGroupExpenses(await memberConversationId(req.url, userId)),
+  async (req, userId) => {
+    // Loaded together to save a round trip. For an outsider the check fails and the expenses are discarded.
+    const [, expenses] = await Promise.all([
+      memberConversationId(req.url, userId),
+      getGroupExpenses(pathParamAfter(req.url, "conversations")),
+    ]);
+    return expenses;
+  },
   { avatarUrls: true },
 );
 

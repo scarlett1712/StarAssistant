@@ -1,9 +1,10 @@
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
 import { badRequest, notFound } from "@/shared/application/errors";
 import { ROUTES } from "@/shared/config/routes";
+import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
 import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
-import { byLatestActivity, hasUnreadMessage, uniqueDirectConversations } from "../domain/conversationList";
+import { byLatestActivity, hasUnreadMessage, isUnread, uniqueDirectConversations } from "../domain/conversationList";
 import { conversationRepository } from "../infrastructure/conversationRepository";
 import { generateGroupChatReply } from "./groupChatAssistant";
 import type { CreateConversationInput, SendMessageInput } from "./socialSchemas";
@@ -65,9 +66,15 @@ export async function createConversation(userId: string, input: CreateConversati
 
 /** Messages of a conversation the user belongs to. Reading them marks the conversation as read. */
 export async function readMessages(conversationId: string, userId: string) {
-  const member = await requireConversationMember(conversationId, userId);
-  const messages = await conversationRepository.listConversationMessages(conversationId, MESSAGE_PAGE_SIZE);
-  await conversationRepository.markConversationRead(member.id);
+  // Loaded together to save a round trip. An outsider still gets 404, because the messages are then discarded.
+  const [member, messages] = await Promise.all([
+    requireConversationMember(conversationId, userId),
+    conversationRepository.listConversationMessages(conversationId, MESSAGE_PAGE_SIZE),
+  ]);
+  // An open chat reloads often, and usually there is nothing new to record.
+  if (isUnread(messages.at(-1), member.lastReadAt, userId)) {
+    await conversationRepository.markConversationRead(member.id);
+  }
   return messages;
 }
 
@@ -83,15 +90,16 @@ export async function sendMessage(conversationId: string, userId: string, input:
     content: input.content,
     replyToPhotoId: input.replyToPhotoId ?? null,
   });
-  await conversationRepository.touchConversation(conversationId);
-  await broadcastMessage(conversationId, message);
+  broadcastMessage(conversationId, message);
 
   const senderName = message.sender?.name || message.sender?.username || "Bạn bè";
-  // Not awaited: a slow push service must not delay the sender.
-  notifyOtherMembers(conversationId, userId, senderName, input.content).catch(() => undefined);
+  finishInBackground(notifyOtherMembers(conversationId, userId, senderName, input.content));
 
   const mentionsAssistant = input.askAi === true || ASSISTANT_MENTION.test(input.content);
-  const aiMessage = mentionsAssistant ? await postAssistantReply(conversationId) : null;
+  const [aiMessage] = await Promise.all([
+    mentionsAssistant ? postAssistantReply(conversationId) : null,
+    conversationRepository.touchConversation(conversationId),
+  ]);
   return { message, aiMessage };
 }
 
@@ -103,24 +111,28 @@ async function postAssistantReply(conversationId: string) {
     senderType: "AI",
     content,
   });
-  await broadcastMessage(conversationId, message);
+  broadcastMessage(conversationId, message);
   return message;
 }
 
 function broadcastMessage(conversationId: string, message: object) {
-  return broadcastSupabaseEvent(conversationChannel(conversationId), "new_message", { message });
+  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), "new_message", { message }));
 }
 
 async function notifyOtherMembers(conversationId: string, senderId: string, senderName: string, content: string) {
   const members = await conversationRepository.listConversationMembers(conversationId);
   const body = content.length > PUSH_PREVIEW_LENGTH ? `${content.slice(0, PUSH_PREVIEW_LENGTH)}…` : content;
-  for (const member of members) {
-    if (member.userId === senderId) continue;
-    sendPushToUser(member.userId, {
-      title: `Tin nhắn từ ${senderName}`,
-      body,
-      tag: `msg-${conversationId}`,
-      data: { url: ROUTES.messages },
-    }).catch(() => undefined);
-  }
+  // One member's failed push must not stop the others.
+  await Promise.allSettled(
+    members
+      .filter((member) => member.userId !== senderId)
+      .map((member) =>
+        sendPushToUser(member.userId, {
+          title: `Tin nhắn từ ${senderName}`,
+          body,
+          tag: `msg-${conversationId}`,
+          data: { url: ROUTES.messages },
+        }),
+      ),
+  );
 }

@@ -92,10 +92,12 @@ export async function sendFriendRequest(userId: string, targetUserId: string) {
   if (!targetUserId || targetUserId === userId) {
     throw badRequest("common.invalidData");
   }
-  const target = await friendRepository.findUserById(targetUserId);
+  const [target, existing] = await Promise.all([
+    friendRepository.findUserById(targetUserId),
+    friendRepository.findBetween(userId, targetUserId),
+  ]);
   if (!target) throw notFound("common.notFound");
 
-  const existing = await friendRepository.findBetween(userId, targetUserId);
   if (existing) {
     if (existing.status === "BLOCKED") throw badRequest("common.conflict");
     if (existing.status === "ACCEPTED") return existing;

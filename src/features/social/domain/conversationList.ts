@@ -25,11 +25,14 @@ export function uniqueDirectConversations<C extends ListedConversation>(conversa
 }
 
 /** The newest message came from someone else and arrived after the user last opened the conversation. */
+export function isUnread(newest: ListedMessage | undefined, lastReadAt: Date | null | undefined, userId: string): boolean {
+  if (!newest || newest.senderId === userId) return false;
+  return !lastReadAt || newest.createdAt > lastReadAt;
+}
+
 export function hasUnreadMessage(conversation: ListedConversation, userId: string): boolean {
-  const lastMessage = conversation.messages[0];
-  if (!lastMessage || lastMessage.senderId === userId) return false;
   const lastReadAt = conversation.members.find((member) => member.userId === userId)?.lastReadAt;
-  return !lastReadAt || lastMessage.createdAt > lastReadAt;
+  return isUnread(conversation.messages[0], lastReadAt, userId);
 }
 
 /** Newest activity first: the last message, or the conversation's own update time when it has none. */
