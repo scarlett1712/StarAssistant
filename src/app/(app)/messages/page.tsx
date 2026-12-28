@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { MessageCircle, Plus, Send, Sparkles, Users, Wallet } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+import { ChevronLeft, ChevronRight, MessageCircle, Plus, Send, Sparkles, Users, Wallet } from "lucide-react";
 import { apiRequest } from "@/shared/client/api";
 import { API_ROUTES } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
@@ -16,6 +17,7 @@ interface Conversation {
   id: string;
   type: "DIRECT" | "GROUP";
   title: string | null;
+  updatedAt: string;
   members: Member[];
   lastMessage?: { content: string; createdAt: string; sender?: { name: string | null } | null } | null;
 }
@@ -40,13 +42,25 @@ interface GroupExpenseData {
   settlements: { fromUserId: string; toUserId: string; amount: number }[];
 }
 
+function sortByLatest(list: Conversation[]): Conversation[] {
+  return [...list].sort((a, b) => {
+    const tA = new Date(a.lastMessage?.createdAt ?? a.updatedAt).getTime();
+    const tB = new Date(b.lastMessage?.createdAt ?? b.updatedAt).getTime();
+    return tB - tA;
+  });
+}
+
 export default function MessagesPage() {
+  const { data: session } = useSession();
+  const myUserId = session?.user?.id ?? null;
   const toast = useToast();
+
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [showSplit, setShowSplit] = useState(false);
   const [expenseData, setExpenseData] = useState<GroupExpenseData>({ expenses: [], settlements: [] });
@@ -57,16 +71,22 @@ export default function MessagesPage() {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [groupTitle, setGroupTitle] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const loadConvs = useCallback(async () => {
     const list = await apiRequest<Conversation[]>(API_ROUTES.conversations);
-    setConversations(list);
-    if (!selectedId && list[0]) setSelectedId(list[0].id);
+    const sorted = sortByLatest(list);
+    setConversations(sorted);
+    if (!selectedId && sorted[0]) setSelectedId(sorted[0].id);
   }, [selectedId]);
 
   const loadMessages = useCallback(async (id: string) => {
     const list = await apiRequest<ChatMsg[]>(`${API_ROUTES.conversations}/${id}/messages`);
-    setMessages(list);
+    setMessages((prev) => {
+      // Preserve any in-flight optimistic messages not yet returned from server.
+      const pending = prev.filter((m) => m.id.startsWith("temp-"));
+      return [...list, ...pending];
+    });
   }, []);
 
   const loadExpenses = useCallback(async (id: string) => {
@@ -86,32 +106,71 @@ export default function MessagesPage() {
     loadMessages(selectedId).catch(() => undefined);
     loadExpenses(selectedId).catch(() => undefined);
 
-    // Lightweight 4s polling fallback alongside Supabase Realtime broadcast on the server.
     const timer = setInterval(() => {
       loadMessages(selectedId).catch(() => undefined);
     }, 4000);
     return () => clearInterval(timer);
   }, [selectedId, loadMessages, loadExpenses]);
 
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, aiThinking]);
+
   const activeConv = conversations.find((c) => c.id === selectedId) ?? null;
   const memberName = (uid: string) =>
     activeConv?.members.find((m) => m.userId === uid)?.user.name || "Thành viên";
 
+  const convLabel = (c: Conversation) => {
+    if (c.type === "GROUP") return c.title || "Nhóm chat";
+    const peer = c.members.find((m) => m.userId !== myUserId) ?? c.members[0];
+    return peer?.user.name || peer?.user.username || "Bạn bè";
+  };
+
   const handleSend = async (askAi = false) => {
-    if (!selectedId || !text.trim() || sending) return;
-    setSending(true);
+    const content = text.trim();
+    if (!selectedId || !content) return;
+
+    const convId = selectedId;
+    const tempId = `temp-${Date.now()}-${Math.random()}`;
+    const optimistic: ChatMsg = {
+      id: tempId,
+      senderId: myUserId,
+      senderType: "USER",
+      content,
+      createdAt: new Date().toISOString(),
+      sender: { id: myUserId ?? "", name: session?.user?.name ?? "Bạn" },
+    };
+
+    // Instant optimistic update — clear input immediately, never lock buttons!
+    setText("");
+    setMessages((prev) => [...prev, optimistic]);
+    setConversations((prev) =>
+      sortByLatest(
+        prev.map((c) =>
+          c.id === convId
+            ? { ...c, updatedAt: optimistic.createdAt, lastMessage: { content, createdAt: optimistic.createdAt } }
+            : c,
+        ),
+      ),
+    );
+
+    const expectsAi = askAi || /@star\b/i.test(content);
+    if (expectsAi) setAiThinking(true);
+
     try {
       const res = await apiRequest<{ message: ChatMsg; aiMessage?: ChatMsg | null }>(
-        `${API_ROUTES.conversations}/${selectedId}/messages`,
-        { method: "POST", body: { content: text.trim(), askAi } },
+        `${API_ROUTES.conversations}/${convId}/messages`,
+        { method: "POST", body: { content, askAi } },
       );
-      setMessages((prev) => [...prev, res.message, ...(res.aiMessage ? [res.aiMessage] : [])]);
-      setText("");
-      loadConvs();
+      setMessages((prev) => {
+        const replaced = prev.map((m) => (m.id === tempId ? res.message : m));
+        return res.aiMessage ? [...replaced, res.aiMessage] : replaced;
+      });
     } catch {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       toast.error("Không gửi được tin nhắn");
     } finally {
-      setSending(false);
+      if (expectsAi) setAiThinking(false);
     }
   };
 
@@ -155,7 +214,12 @@ export default function MessagesPage() {
 
       {creatingGroup && (
         <div className="bg-white rounded-3xl p-5 border border-purple-100 space-y-3">
-          <TextInput value={groupTitle} onChange={(e) => setGroupTitle(e.target.value)} placeholder="Tên nhóm (VD: Đà Lạt cuối tuần)" />
+          <TextInput
+            value={groupTitle}
+            onChange={(e) => setGroupTitle(e.target.value)}
+            placeholder="Tên nhóm (VD: Đà Lạt cuối tuần)"
+            className="text-base sm:text-sm"
+          />
           <div className="flex flex-wrap gap-2">
             {friends.map((f) => {
               const active = selectedFriendIds.includes(f.id);
@@ -182,44 +246,66 @@ export default function MessagesPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 bg-white rounded-3xl p-4 border border-purple-50 space-y-2 max-h-[600px] overflow-y-auto">
-          {conversations.length === 0 ? (
-            <p className="text-sm text-gray-400 p-4 text-center">Chưa có cuộc trò chuyện nào.</p>
-          ) : (
-            conversations.map((c) => {
-              const label =
-                c.type === "GROUP"
-                  ? c.title || "Nhóm chat"
-                  : c.members.map((m) => m.user.name || "Bạn").join(", ");
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => setSelectedId(c.id)}
-                  className={`w-full text-left rounded-2xl px-4 py-3 transition ${
-                    selectedId === c.id ? "bg-purple-50 border border-primary/30" : "hover:bg-gray-50"
-                  }`}
-                >
-                  <div className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                    {c.type === "GROUP" ? <Users className="h-3.5 w-3.5 text-primary" /> : null}
-                    <span className="truncate">{label}</span>
-                  </div>
-                  {c.lastMessage && (
-                    <div className="text-xs text-gray-500 truncate mt-0.5">{c.lastMessage.content}</div>
-                  )}
-                </button>
-              );
-            })
-          )}
+      <div className="flex flex-col lg:flex-row gap-4">
+        {/* Collapsible conversation sidebar */}
+        <div
+          className={`bg-white rounded-3xl p-3 border border-purple-50 transition-all duration-200 shrink-0 ${
+            sidebarCollapsed ? "lg:w-16" : "lg:w-80"
+          }`}
+        >
+          <div className="flex items-center justify-between mb-2 px-1">
+            {!sidebarCollapsed && <span className="text-xs font-black text-gray-500">Tất cả chat</span>}
+            <button
+              onClick={() => setSidebarCollapsed((v) => !v)}
+              className="hidden lg:inline-flex items-center justify-center h-7 w-7 rounded-full hover:bg-purple-50 text-primary"
+              aria-label="Thu gọn / Mở rộng danh sách chat"
+            >
+              {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            </button>
+          </div>
+
+          <div className="space-y-1.5 max-h-[540px] overflow-y-auto">
+            {conversations.length === 0 ? (
+              !sidebarCollapsed && <p className="text-sm text-gray-400 p-4 text-center">Chưa có cuộc trò chuyện nào.</p>
+            ) : (
+              conversations.map((c) => {
+                const label = convLabel(c);
+                const initials = label.slice(0, 1).toUpperCase();
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => setSelectedId(c.id)}
+                    title={label}
+                    className={`w-full text-left rounded-2xl transition flex items-center gap-2.5 ${
+                      sidebarCollapsed ? "justify-center p-2" : "px-3.5 py-2.5"
+                    } ${
+                      selectedId === c.id ? "bg-purple-50 border border-primary/30" : "hover:bg-gray-50 border border-transparent"
+                    }`}
+                  >
+                    <span className="h-8 w-8 rounded-full bg-primary/10 text-primary text-xs font-black flex items-center justify-center shrink-0">
+                      {c.type === "GROUP" ? <Users className="h-3.5 w-3.5" /> : initials}
+                    </span>
+                    {!sidebarCollapsed && (
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-gray-900 truncate">{label}</div>
+                        {c.lastMessage && (
+                          <div className="text-xs text-gray-500 truncate mt-0.5">{c.lastMessage.content}</div>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        <div className="lg:col-span-8 bg-white rounded-3xl p-4 border border-purple-50 flex flex-col min-h-[520px]">
+        {/* Chat area */}
+        <div className="flex-1 min-w-0 bg-white rounded-3xl p-4 border border-purple-50 flex flex-col min-h-[520px]">
           {activeConv ? (
             <>
-              <div className="flex items-center justify-between border-b border-purple-50 pb-3 mb-3">
-                <div className="font-black text-purple-950">
-                  {activeConv.type === "GROUP" ? activeConv.title || "Nhóm chat" : activeConv.members.map((m) => m.user.name || "Bạn").join(" • ")}
-                </div>
+              <div className="flex items-center justify-between border-b border-purple-50 pb-3 mb-3 gap-2">
+                <div className="font-black text-purple-950 truncate">{convLabel(activeConv)}</div>
                 <Button size="sm" variant="secondary" onClick={() => setShowSplit((v) => !v)} icon={<Wallet className="h-3.5 w-3.5" />}>
                   Chia tiền ({expenseData.expenses.length})
                 </Button>
@@ -228,8 +314,19 @@ export default function MessagesPage() {
               {showSplit && (
                 <div className="mb-3 rounded-2xl bg-purple-50/50 p-3 space-y-2">
                   <div className="flex gap-2">
-                    <TextInput value={expTitle} onChange={(e) => setExpTitle(e.target.value)} placeholder="Khoản chi (VD: Lẩu)" />
-                    <TextInput type="number" value={expAmount} onChange={(e) => setExpAmount(e.target.value)} placeholder="Số tiền" className="w-36" />
+                    <TextInput
+                      value={expTitle}
+                      onChange={(e) => setExpTitle(e.target.value)}
+                      placeholder="Khoản chi (VD: Lẩu)"
+                      className="text-base sm:text-sm"
+                    />
+                    <TextInput
+                      type="number"
+                      value={expAmount}
+                      onChange={(e) => setExpAmount(e.target.value)}
+                      placeholder="Số tiền"
+                      className="w-32 text-base sm:text-sm"
+                    />
                     <Button size="sm" onClick={handleAddExpense}>
                       Thêm
                     </Button>
@@ -247,35 +344,68 @@ export default function MessagesPage() {
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto space-y-2.5 max-h-[360px] pr-1">
-                {messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`rounded-2xl px-3.5 py-2.5 text-sm ${
-                      m.senderType === "AI"
-                        ? "bg-purple-50 border border-purple-200 text-purple-950"
-                        : "bg-gray-50 text-gray-800"
-                    }`}
-                  >
-                    <div className="text-2xs font-black text-primary mb-0.5">
-                      {m.senderType === "AI" ? "Star AI ⭐" : m.sender?.name || "Thành viên"}
+              {/* Messenger-style alignment: other on LEFT, mine on RIGHT */}
+              <div className="flex-1 overflow-y-auto space-y-2.5 max-h-[380px] pr-1 flex flex-col">
+                {messages.map((m) => {
+                  const isAi = m.senderType === "AI";
+                  const isMine = !isAi && Boolean(myUserId && m.senderId === myUserId);
+                  return (
+                    <div
+                      key={m.id}
+                      className={`max-w-[78%] flex flex-col ${isMine ? "self-end items-end" : "self-start items-start"}`}
+                    >
+                      {!isMine && (
+                        <div className="text-2xs font-black text-primary mb-0.5 px-1">
+                          {isAi ? "Star AI ⭐" : m.sender?.name || "Thành viên"}
+                        </div>
+                      )}
+                      <div
+                        className={`rounded-2xl px-3.5 py-2 text-sm whitespace-pre-line ${
+                          isMine
+                            ? "bg-primary text-white rounded-br-sm"
+                            : isAi
+                              ? "bg-purple-50 border border-purple-200 text-purple-950 rounded-bl-sm"
+                              : "bg-gray-100 text-gray-800 rounded-bl-sm"
+                        }`}
+                      >
+                        {m.content}
+                      </div>
                     </div>
-                    <div className="whitespace-pre-line">{m.content}</div>
+                  );
+                })}
+
+                {aiThinking && (
+                  <div className="self-start rounded-2xl rounded-bl-sm bg-purple-50 border border-purple-200 px-3.5 py-2.5 inline-flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "0ms" }} />
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "150ms" }} />
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "300ms" }} />
                   </div>
-                ))}
+                )}
+                <div ref={bottomRef} />
               </div>
 
+              {/* 16px (text-base) on mobile prevents iOS Safari auto-zoom on focus */}
               <div className="flex gap-2 mt-3 pt-3 border-t border-purple-50">
                 <TextInput
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   placeholder="Nhắn tin... (gõ @Star để hỏi AI)"
                   onKeyDown={(e) => e.key === "Enter" && handleSend(false)}
+                  className="text-base sm:text-sm"
                 />
-                <Button variant="secondary" size="sm" loading={sending} onClick={() => handleSend(true)} icon={<Sparkles className="h-4 w-4" />}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleSend(true)}
+                  icon={<Sparkles className="h-4 w-4" />}
+                >
                   Star
                 </Button>
-                <Button size="sm" loading={sending} onClick={() => handleSend(false)} icon={<Send className="h-4 w-4" />} />
+                <Button
+                  size="sm"
+                  onClick={() => handleSend(false)}
+                  icon={<Send className="h-4 w-4" />}
+                />
               </div>
             </>
           ) : (

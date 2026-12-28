@@ -12,7 +12,19 @@ const createSchema = z.object({
 
 export const GET = withUser(async (_req, userId) => {
   const conversations = await socialRepository.findUserConversations(userId);
-  return conversations.map((c) => {
+
+  // Deduplicate DIRECT conversations per peer, keeping the most recently updated thread.
+  const seenDirectPeers = new Set<string>();
+  const unique = conversations.filter((c) => {
+    if (c.type !== "DIRECT") return true;
+    const peer = c.members.find((m) => m.userId !== userId);
+    const peerKey = peer?.userId ?? c.id;
+    if (seenDirectPeers.has(peerKey)) return false;
+    seenDirectPeers.add(peerKey);
+    return true;
+  });
+
+  const enriched = unique.map((c) => {
     const lastMessage = c.messages[0] ?? null;
     const me = c.members.find((m) => m.userId === userId);
     const hasUnread = Boolean(
@@ -26,6 +38,13 @@ export const GET = withUser(async (_req, userId) => {
       hasUnread,
       messages: undefined,
     };
+  });
+
+  // Sort strictly by latest message timestamp descending (newest on top).
+  return enriched.sort((a, b) => {
+    const tA = new Date(a.lastMessage?.createdAt ?? a.updatedAt).getTime();
+    const tB = new Date(b.lastMessage?.createdAt ?? b.updatedAt).getTime();
+    return tB - tA;
   });
 });
 
