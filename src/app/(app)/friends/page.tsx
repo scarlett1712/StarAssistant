@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Check, MessageCircle, Search, Trash2, UserPlus, Users, X } from "lucide-react";
+import { Calendar, Camera, Check, MessageCircle, Search, Trash2, UserPlus, Users, UtensilsCrossed, Wallet, X } from "lucide-react";
 import { apiRequest } from "@/shared/client/api";
-import { API_ROUTES, ROUTES, withQuery } from "@/shared/config/routes";
-import { Button, TextInput, useToast } from "@/shared/ui/components";
+import { API_ROUTES, diaryPhotoImageUrl, ROUTES, withQuery } from "@/shared/config/routes";
+import { formatVND } from "@/shared/i18n/format";
+import { Button, SegmentedControl, TextInput, useToast } from "@/shared/ui/components";
 
 interface FriendItem {
   friendshipId: string;
@@ -30,10 +31,43 @@ interface ShareRule {
   level: "NONE" | "BUSY_ONLY" | "FULL";
 }
 
+interface FeedPhoto {
+  id: string;
+  dateKey: string;
+  takenAt: string;
+  caption: string | null;
+  visibility: string;
+  isOwner: boolean;
+  user: { id: string; name: string | null; username: string | null };
+  meal: { mealName: string; calories: number | null; note: string | null } | null;
+  transaction: { type: string; amount: number | null; note: string | null } | null;
+}
+
+interface SharedEvent {
+  id: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  visibility: "BUSY_ONLY" | "FULL";
+}
+
+interface CalendarInvite {
+  id: string;
+  status: "INVITED" | "ACCEPTED" | "DECLINED";
+  event: {
+    id: string;
+    title: string;
+    startAt: string;
+    endAt: string;
+    user: { name: string | null };
+  };
+}
+
 export default function FriendsPage() {
   const router = useRouter();
   const toast = useToast();
 
+  const [tab, setTab] = useState<"friends" | "feed" | "calendar">("friends");
   const [friends, setFriends] = useState<FriendItem[]>([]);
   const [incoming, setIncoming] = useState<FriendItem[]>([]);
   const [outgoing, setOutgoing] = useState<FriendItem[]>([]);
@@ -42,6 +76,12 @@ export default function FriendsPage() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchUser[]>([]);
   const [searching, setSearching] = useState(false);
+
+  const [feed, setFeed] = useState<FeedPhoto[]>([]);
+  const [invites, setInvites] = useState<CalendarInvite[]>([]);
+  const [selectedCalFriendId, setSelectedCalFriendId] = useState<string | null>(null);
+  const [friendEvents, setFriendEvents] = useState<SharedEvent[]>([]);
+  const [friendCalLevel, setFriendCalLevel] = useState<string>("NONE");
 
   const load = useCallback(async () => {
     const [fData, calData] = await Promise.all([
@@ -56,9 +96,41 @@ export default function FriendsPage() {
     setRules(map);
   }, []);
 
+  const loadFeed = useCallback(async () => {
+    const list = await apiRequest<FeedPhoto[]>(withQuery(API_ROUTES.diary.feed, { limit: 40 })).catch(() => []);
+    setFeed(list);
+  }, []);
+
+  const loadInvites = useCallback(async () => {
+    const list = await apiRequest<CalendarInvite[]>(API_ROUTES.calendarInvites).catch(() => []);
+    setInvites(list);
+  }, []);
+
+  const loadFriendCalendar = useCallback(async (friendId: string) => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).toISOString();
+    const data = await apiRequest<{ level: string; events: SharedEvent[] }>(
+      withQuery(API_ROUTES.calendarFriends, { friendId, start, end }),
+    ).catch(() => ({ level: "NONE", events: [] }));
+    setFriendCalLevel(data.level);
+    setFriendEvents(data.events || []);
+  }, []);
+
   useEffect(() => {
     load().catch(() => undefined);
   }, [load]);
+
+  useEffect(() => {
+    if (tab === "feed") loadFeed().catch(() => undefined);
+    if (tab === "calendar") {
+      loadInvites().catch(() => undefined);
+      const targetId = selectedCalFriendId || friends[0]?.id;
+      if (targetId) {
+        loadFriendCalendar(targetId).catch(() => undefined);
+      }
+    }
+  }, [tab, friends, selectedCalFriendId, loadFeed, loadInvites, loadFriendCalendar]);
 
   const handleSearch = async () => {
     if (query.trim().length < 2) return;
@@ -98,6 +170,12 @@ export default function FriendsPage() {
     toast.success("Đã cập nhật quyền xem lịch!");
   };
 
+  const handleInviteResponse = async (inviteId: string, status: "ACCEPTED" | "DECLINED") => {
+    await apiRequest(API_ROUTES.calendarInvites, { method: "PATCH", body: { inviteId, status } });
+    toast.success(status === "ACCEPTED" ? "Đã chấp nhận lời mời!" : "Đã từ chối");
+    loadInvites();
+  };
+
   const startDirectChat = async (friendUserId: string) => {
     const conv = await apiRequest<{ id: string }>(API_ROUTES.conversations, {
       method: "POST",
@@ -108,127 +186,261 @@ export default function FriendsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-black text-purple-950 flex items-center gap-2">
-          <Users className="h-6 w-6 text-primary" />
-          Bạn bè
-        </h1>
-        <p className="text-sm text-gray-500">Tìm bạn qua tên/email, chia sẻ Locket & quyền xem lịch cá nhân</p>
-      </div>
-
-      {/* Search */}
-      <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-4">
-        <div className="flex gap-2">
-          <TextInput
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Nhập tên, username hoặc email chính xác..."
-            onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-          />
-          <Button onClick={handleSearch} loading={searching} icon={<Search className="h-4 w-4" />}>
-            Tìm
-          </Button>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-black text-purple-950 flex items-center gap-2">
+            <Users className="h-6 w-6 text-primary" />
+            Bạn bè
+          </h1>
+          <p className="text-sm text-gray-500">Tìm bạn qua tên/email, xem Locket & lịch chung của bạn bè</p>
         </div>
-
-        {results.length > 0 && (
-          <div className="space-y-2">
-            {results.map((u) => (
-              <div key={u.id} className="flex items-center justify-between gap-3 rounded-2xl bg-purple-50/50 px-4 py-3">
-                <div>
-                  <div className="text-sm font-bold text-gray-900">{u.name || u.username || "Người dùng"}</div>
-                  <div className="text-xs text-gray-500">{u.email}</div>
-                </div>
-                {u.relationStatus === "NONE" ? (
-                  <Button size="sm" onClick={() => handleSend(u.id)} icon={<UserPlus className="h-3.5 w-3.5" />}>
-                    Kết bạn
-                  </Button>
-                ) : (
-                  <span className="text-xs font-bold text-primary">
-                    {u.relationStatus === "ACCEPTED" ? "Đã là bạn" : "Đang chờ"}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        <SegmentedControl
+          surface="white"
+          options={[
+            { value: "friends", label: "Bạn bè" },
+            { value: "feed", label: "Locket" },
+            { value: "calendar", label: "Lịch chung" },
+          ]}
+          value={tab}
+          onChange={setTab}
+          className="w-full sm:w-80"
+        />
       </div>
 
-      {/* Incoming Requests */}
-      {incoming.length > 0 && (
-        <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-3">
-          <h2 className="text-base font-black text-purple-950">Lời mời kết bạn ({incoming.length})</h2>
-          {incoming.map((r) => (
-            <div key={r.friendshipId} className="flex items-center justify-between gap-3 rounded-2xl bg-gray-50 px-4 py-3">
-              <div>
-                <div className="text-sm font-bold text-gray-900">{r.name || r.email}</div>
-                <div className="text-xs text-gray-500">{r.email}</div>
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" onClick={() => handleRespond(r.friendshipId, "accept")} icon={<Check className="h-3.5 w-3.5" />}>
-                  Đồng ý
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => handleRespond(r.friendshipId, "decline")} icon={<X className="h-3.5 w-3.5" />}>
-                  Từ chối
-                </Button>
-              </div>
+      {tab === "friends" && (
+        <>
+          <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-4">
+            <div className="flex gap-2">
+              <TextInput
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Nhập tên, username hoặc email chính xác..."
+                onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              />
+              <Button onClick={handleSearch} loading={searching} icon={<Search className="h-4 w-4" />}>
+                Tìm
+              </Button>
             </div>
-          ))}
+
+            {results.length > 0 && (
+              <div className="space-y-2">
+                {results.map((u) => (
+                  <div key={u.id} className="flex items-center justify-between gap-3 rounded-2xl bg-purple-50/50 px-4 py-3">
+                    <div>
+                      <div className="text-sm font-bold text-gray-900">{u.name || u.username || "Người dùng"}</div>
+                      <div className="text-xs text-gray-500">{u.email}</div>
+                    </div>
+                    {u.relationStatus === "NONE" ? (
+                      <Button size="sm" onClick={() => handleSend(u.id)} icon={<UserPlus className="h-3.5 w-3.5" />}>
+                        Kết bạn
+                      </Button>
+                    ) : (
+                      <span className="text-xs font-bold text-primary">
+                        {u.relationStatus === "ACCEPTED" ? "Đã là bạn" : "Đang chờ"}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {incoming.length > 0 && (
+            <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-3">
+              <h2 className="text-base font-black text-purple-950">Lời mời kết bạn ({incoming.length})</h2>
+              {incoming.map((r) => (
+                <div key={r.friendshipId} className="flex items-center justify-between gap-3 rounded-2xl bg-gray-50 px-4 py-3">
+                  <div>
+                    <div className="text-sm font-bold text-gray-900">{r.name || r.email}</div>
+                    <div className="text-xs text-gray-500">{r.email}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => handleRespond(r.friendshipId, "accept")} icon={<Check className="h-3.5 w-3.5" />}>
+                      Đồng ý
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => handleRespond(r.friendshipId, "decline")} icon={<X className="h-3.5 w-3.5" />}>
+                      Từ chối
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-3">
+            <h2 className="text-base font-black text-purple-950">Danh sách bạn bè ({friends.length})</h2>
+            {friends.length === 0 ? (
+              <p className="text-sm text-gray-400">Chưa có bạn bè nào. Tìm và gửi lời mời phía trên nhé!</p>
+            ) : (
+              <div className="space-y-3">
+                {friends.map((f) => {
+                  const lvl = rules[f.id] ?? "NONE";
+                  return (
+                    <div key={f.id} className="rounded-2xl bg-gray-50 p-4 flex items-center justify-between flex-wrap gap-3">
+                      <div>
+                        <div className="text-sm font-bold text-gray-900">{f.name || f.email}</div>
+                        <div className="text-xs text-gray-500">{f.email}</div>
+                      </div>
+                      <div className="flex items-center flex-wrap gap-2">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-gray-500">
+                          <Calendar className="h-3.5 w-3.5" /> Lịch:
+                        </span>
+                        <select
+                          value={lvl}
+                          onChange={(e) => handleShareLevel(f.id, e.target.value as "NONE" | "BUSY_ONLY" | "FULL")}
+                          className="rounded-full border border-purple-100 bg-white px-3 py-1.5 text-xs font-bold text-purple-950"
+                        >
+                          <option value="NONE">Ẩn lịch</option>
+                          <option value="BUSY_ONLY">Chỉ thấy bận</option>
+                          <option value="FULL">Đầy đủ</option>
+                        </select>
+                        <Button size="sm" variant="secondary" onClick={() => startDirectChat(f.id)} icon={<MessageCircle className="h-3.5 w-3.5" />}>
+                          Nhắn tin
+                        </Button>
+                        <button onClick={() => handleRemove(f.friendshipId)} className="p-2 text-red-500 hover:bg-red-50 rounded-full">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {outgoing.length > 0 && (
+            <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-2">
+              <h2 className="text-sm font-black text-gray-500">Đã gửi lời mời ({outgoing.length})</h2>
+              {outgoing.map((r) => (
+                <div key={r.friendshipId} className="flex items-center justify-between text-sm text-gray-700">
+                  <span>{r.name || r.email}</span>
+                  <button onClick={() => handleRemove(r.friendshipId)} className="text-xs font-bold text-red-500">
+                    Hủy lời mời
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === "feed" && (
+        <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-4">
+          <h2 className="text-base font-black text-purple-950 flex items-center gap-2">
+            <Camera className="h-4 w-4 text-primary" /> Feed Locket chung
+          </h2>
+          {feed.length === 0 ? (
+            <p className="text-sm text-gray-400">Chưa có ảnh nào được chia sẻ.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {feed.map((p) => (
+                <div key={p.id} className="rounded-3xl overflow-hidden border border-purple-50 bg-gray-50">
+                  <div className="relative aspect-square bg-gray-900">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={diaryPhotoImageUrl(p.id)} alt={p.caption || "Locket"} className="h-full w-full object-cover" />
+                    {p.meal && (
+                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-2xs font-bold text-white">
+                        <UtensilsCrossed className="h-3 w-3" />
+                        {p.meal.mealName}
+                        {p.meal.calories !== null ? ` • ${p.meal.calories} kcal` : ""}
+                      </span>
+                    )}
+                    {p.transaction && (
+                      <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-2xs font-bold text-white">
+                        <Wallet className="h-3 w-3" />
+                        {p.transaction.amount !== null ? formatVND(p.transaction.amount) : "Chi tiêu"}
+                      </span>
+                    )}
+                    {p.caption && (
+                      <div className="absolute inset-x-3 bottom-3 text-center">
+                        <span className="inline-block rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white">
+                          {p.caption}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-3 flex items-center justify-between text-xs">
+                    <span className="font-bold text-gray-900">{p.isOwner ? "Bạn" : p.user.name || p.user.username || "Bạn bè"}</span>
+                    <span className="text-gray-400">{p.dateKey}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Friends List */}
-      <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-3">
-        <h2 className="text-base font-black text-purple-950">Danh sách bạn bè ({friends.length})</h2>
-        {friends.length === 0 ? (
-          <p className="text-sm text-gray-400">Chưa có bạn bè nào. Tìm và gửi lời mời phía trên nhé!</p>
-        ) : (
-          <div className="space-y-3">
-            {friends.map((f) => {
-              const lvl = rules[f.id] ?? "NONE";
-              return (
-                <div key={f.id} className="rounded-2xl bg-gray-50 p-4 flex items-center justify-between flex-wrap gap-3">
+      {tab === "calendar" && (
+        <div className="space-y-4">
+          {invites.length > 0 && (
+            <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-3">
+              <h2 className="text-base font-black text-purple-950">Lời mời lịch chung ({invites.length})</h2>
+              {invites.map((inv) => (
+                <div key={inv.id} className="rounded-2xl bg-gray-50 p-4 flex items-center justify-between flex-wrap gap-3">
                   <div>
-                    <div className="text-sm font-bold text-gray-900">{f.name || f.email}</div>
-                    <div className="text-xs text-gray-500">{f.email}</div>
+                    <div className="text-sm font-bold text-gray-900">{inv.event.title}</div>
+                    <div className="text-xs text-gray-500">
+                      Mời bởi {inv.event.user.name || "Bạn bè"} • {new Date(inv.event.startAt).toLocaleString("vi-VN")}
+                    </div>
                   </div>
-                  <div className="flex items-center flex-wrap gap-2">
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-gray-500">
-                      <Calendar className="h-3.5 w-3.5" /> Lịch:
+                  {inv.status === "INVITED" ? (
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => handleInviteResponse(inv.id, "ACCEPTED")}>Tham gia</Button>
+                      <Button size="sm" variant="secondary" onClick={() => handleInviteResponse(inv.id, "DECLINED")}>Từ chối</Button>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-bold text-primary">
+                      {inv.status === "ACCEPTED" ? "Đã tham gia" : "Đã từ chối"}
                     </span>
-                    <select
-                      value={lvl}
-                      onChange={(e) => handleShareLevel(f.id, e.target.value as "NONE" | "BUSY_ONLY" | "FULL")}
-                      className="rounded-full border border-purple-100 bg-white px-3 py-1.5 text-xs font-bold text-purple-950"
-                    >
-                      <option value="NONE">Ẩn lịch</option>
-                      <option value="BUSY_ONLY">Chỉ thấy bận</option>
-                      <option value="FULL">Đầy đủ</option>
-                    </select>
-                    <Button size="sm" variant="secondary" onClick={() => startDirectChat(f.id)} icon={<MessageCircle className="h-3.5 w-3.5" />}>
-                      Nhắn tin
-                    </Button>
-                    <button onClick={() => handleRemove(f.friendshipId)} className="p-2 text-red-500 hover:bg-red-50 rounded-full">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {outgoing.length > 0 && (
-        <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-2">
-          <h2 className="text-sm font-black text-gray-500">Đã gửi lời mời ({outgoing.length})</h2>
-          {outgoing.map((r) => (
-            <div key={r.friendshipId} className="flex items-center justify-between text-sm text-gray-700">
-              <span>{r.name || r.email}</span>
-              <button onClick={() => handleRemove(r.friendshipId)} className="text-xs font-bold text-red-500">
-                Hủy lời mời
-              </button>
+              ))}
             </div>
-          ))}
+          )}
+
+          <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-4">
+            <h2 className="text-base font-black text-purple-950">Lịch của bạn bè tháng này</h2>
+            {friends.length === 0 ? (
+              <p className="text-sm text-gray-400">Kết bạn để xem lịch chung nhé!</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {friends.map((f) => {
+                    const active = (selectedCalFriendId || friends[0]?.id) === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        onClick={() => setSelectedCalFriendId(f.id)}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold border ${
+                          active ? "bg-primary text-white border-primary" : "bg-gray-50 text-gray-700 border-gray-200"
+                        }`}
+                      >
+                        {f.name || f.email}
+                      </button>
+                    );
+                  })}
+                </div>
+                {friendCalLevel === "NONE" ? (
+                  <p className="text-sm text-gray-400">Bạn này chưa chia sẻ lịch cho bạn.</p>
+                ) : friendEvents.length === 0 ? (
+                  <p className="text-sm text-gray-400">Không có sự kiện nào trong tháng này.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {friendEvents.map((ev) => (
+                      <div key={ev.id} className="rounded-2xl bg-purple-50/50 px-4 py-3">
+                        <div className="text-sm font-bold text-gray-900">
+                          {ev.visibility === "BUSY_ONLY" ? "🔒 Bận" : ev.title}
+                        </div>
+                        <div className="text-xs text-gray-500">
+                          {new Date(ev.startAt).toLocaleString("vi-VN")} – {new Date(ev.endAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>
