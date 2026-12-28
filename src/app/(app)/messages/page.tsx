@@ -29,7 +29,7 @@ interface ChatMsg {
   senderType: "USER" | "AI";
   content: string;
   createdAt: string;
-  sender?: { id: string; name: string | null } | null;
+  sender?: { id: string; name: string | null; image?: string | null } | null;
 }
 
 interface GroupExpenseData {
@@ -302,9 +302,24 @@ export default function MessagesPage() {
                       selectedId === c.id ? "bg-purple-50 border border-primary/30" : "hover:bg-gray-50 border border-transparent"
                     }`}
                   >
-                    <span className="h-8 w-8 rounded-full bg-primary/10 text-primary text-xs font-black flex items-center justify-center shrink-0">
-                      {c.type === "GROUP" ? <Users className="h-3.5 w-3.5" /> : initials}
-                    </span>
+                    {(() => {
+                      const peer =
+                        c.type === "GROUP"
+                          ? null
+                          : c.members.find((m) => m.userId !== myUserId) ?? c.members[0];
+                      return (
+                        <span className="h-8 w-8 rounded-full bg-primary/10 text-primary text-xs font-black flex items-center justify-center shrink-0 overflow-hidden">
+                          {c.type === "GROUP" ? (
+                            <Users className="h-3.5 w-3.5" />
+                          ) : peer?.user.image ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img src={peer.user.image} alt={label} className="h-full w-full object-cover" />
+                          ) : (
+                            initials
+                          )}
+                        </span>
+                      );
+                    })()}
                     {!sidebarCollapsed && (
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-bold text-gray-900 truncate">{label}</div>
@@ -369,26 +384,43 @@ export default function MessagesPage() {
                 {messages.map((m) => {
                   const isAi = m.senderType === "AI";
                   const isMine = !isAi && Boolean(myUserId && m.senderId === myUserId);
+                  const avatarUrl = isAi
+                    ? "/chatbot-star.png"
+                    : m.sender?.image ||
+                      activeConv.members.find((mem) => mem.userId === m.senderId)?.user.image ||
+                      null;
+                  const displayName = isAi ? "Star AI ⭐" : m.sender?.name || "Thành viên";
+                  const initial = displayName.slice(0, 1).toUpperCase();
                   return (
                     <div
                       key={m.id}
-                      className={`max-w-[78%] flex flex-col ${isMine ? "self-end items-end" : "self-start items-start"}`}
+                      className={`max-w-[82%] flex items-end gap-2 ${isMine ? "self-end flex-row-reverse" : "self-start"}`}
                     >
                       {!isMine && (
-                        <div className="text-2xs font-black text-primary mb-0.5 px-1">
-                          {isAi ? "Star AI ⭐" : m.sender?.name || "Thành viên"}
-                        </div>
+                        <span className="h-7 w-7 rounded-full bg-primary/10 text-primary text-2xs font-black flex items-center justify-center shrink-0 overflow-hidden mb-0.5">
+                          {avatarUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img src={avatarUrl} alt={displayName} className="h-full w-full object-cover" />
+                          ) : (
+                            initial
+                          )}
+                        </span>
                       )}
-                      <div
-                        className={`rounded-2xl px-3.5 py-2 text-sm whitespace-pre-line ${
-                          isMine
-                            ? "bg-primary text-white rounded-br-sm"
-                            : isAi
-                              ? "bg-purple-50 border border-purple-200 text-purple-950 rounded-bl-sm"
-                              : "bg-gray-100 text-gray-800 rounded-bl-sm"
-                        }`}
-                      >
-                        {m.content}
+                      <div className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
+                        {!isMine && (
+                          <div className="text-2xs font-black text-primary mb-0.5 px-1">{displayName}</div>
+                        )}
+                        <div
+                          className={`rounded-2xl px-3.5 py-2 text-sm whitespace-pre-line ${
+                            isMine
+                              ? "bg-primary text-white rounded-br-sm"
+                              : isAi
+                                ? "bg-purple-50 border border-purple-200 text-purple-950 rounded-bl-sm"
+                                : "bg-gray-100 text-gray-800 rounded-bl-sm"
+                          }`}
+                        >
+                          {m.content}
+                        </div>
                       </div>
                     </div>
                   );
