@@ -3,11 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { ChevronLeft, ChevronRight, MessageCircle, Plus, Send, Sparkles, Users, Wallet } from "lucide-react";
+import { CONVERSATION_EVENTS, conversationChannel } from "@/features/social/domain/conversationChannel";
+import { applySentMessage, mergeServerMessages, temporaryMessageId, type ChatMsg } from "@/features/social/presentation/chatMessages";
 import { apiRequest } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
+import { subscribeToRealtime } from "@/shared/client/realtime";
 import { API_ROUTES, ASSETS, ROUTES } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, TextInput, useToast } from "@/shared/ui/components";
+
+/** Without a live connection, new messages are found only by asking. */
+const POLLING_REFRESH_MS = 4_000;
+/** With one, this only catches an event that got lost. */
+const LIVE_REFRESH_MS = 30_000;
 
 interface Member {
   userId: string;
@@ -21,15 +29,6 @@ interface Conversation {
   updatedAt: string;
   members: Member[];
   lastMessage?: { content: string; createdAt: string; sender?: { name: string | null } | null } | null;
-}
-
-interface ChatMsg {
-  id: string;
-  senderId: string | null;
-  senderType: "USER" | "AI";
-  content: string;
-  createdAt: string;
-  sender?: { id: string; name: string | null; image?: string | null } | null;
 }
 
 interface GroupExpenseData {
@@ -74,6 +73,10 @@ export default function MessagesPage() {
   const [groupTitle, setGroupTitle] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  /** The conversation on screen, so an answer that arrives after switching is not shown in the wrong one. */
+  const openIdRef = useRef<string | null>(null);
+  /** The conversation whose events arrive live, if any. */
+  const [liveId, setLiveId] = useState<string | null>(null);
 
   const loadConvs = useCallback(async () => {
     const cached = getCachedData<Conversation[]>("messages:convs");
@@ -92,18 +95,11 @@ export default function MessagesPage() {
     const cacheKey = `messages:thread:${id}`;
     const cached = getCachedData<ChatMsg[]>(cacheKey);
     if (cached) {
-      setMessages((prev) => {
-        if (prev.length > 0 && prev.some((m) => m.id.startsWith("temp-"))) return prev;
-        return cached;
-      });
+      setMessages((prev) => mergeServerMessages(prev, cached, id));
     }
     const list = await apiRequest<ChatMsg[]>(`${API_ROUTES.conversations}/${id}/messages`);
     setCachedData(cacheKey, list);
-    setMessages((prev) => {
-      // Preserve any in-flight optimistic messages not yet returned from server.
-      const pending = prev.filter((m) => m.id.startsWith("temp-"));
-      return [...list, ...pending];
-    });
+    if (openIdRef.current === id) setMessages((prev) => mergeServerMessages(prev, list, id));
   }, []);
 
   const loadExpenses = useCallback(async (id: string) => {
@@ -111,7 +107,7 @@ export default function MessagesPage() {
     const cached = getCachedData<GroupExpenseData>(cacheKey);
     if (cached) setExpenseData(cached);
     const data = await apiRequest<GroupExpenseData>(`${API_ROUTES.conversations}/${id}/expenses`);
-    setExpenseData(data);
+    if (openIdRef.current === id) setExpenseData(data);
     setCachedData(cacheKey, data);
   }, []);
 
@@ -123,15 +119,36 @@ export default function MessagesPage() {
   }, [loadConvs]);
 
   useEffect(() => {
+    openIdRef.current = selectedId;
     if (!selectedId) return;
-    loadMessages(selectedId).catch(() => undefined);
-    loadExpenses(selectedId).catch(() => undefined);
+    const refreshMessages = () => void loadMessages(selectedId).catch(() => undefined);
+    const refreshExpenses = () => void loadExpenses(selectedId).catch(() => undefined);
+    refreshMessages();
+    refreshExpenses();
 
-    const timer = setInterval(() => {
-      loadMessages(selectedId).catch(() => undefined);
-    }, 4000);
-    return () => clearInterval(timer);
+    return subscribeToRealtime({
+      topic: conversationChannel(selectedId),
+      handlers: {
+        [CONVERSATION_EVENTS.newMessage]: refreshMessages,
+        [CONVERSATION_EVENTS.expenseUpdated]: refreshExpenses,
+      },
+      onConnectionChange: (connected) => {
+        setLiveId(connected ? selectedId : null);
+        // Pick up what was sent before the connection opened or while it was lost.
+        if (connected) refreshMessages();
+      },
+    });
   }, [selectedId, loadMessages, loadExpenses]);
+
+  const isLive = selectedId !== null && liveId === selectedId;
+  useEffect(() => {
+    if (!selectedId) return;
+    const timer = setInterval(
+      () => void loadMessages(selectedId).catch(() => undefined),
+      isLive ? LIVE_REFRESH_MS : POLLING_REFRESH_MS,
+    );
+    return () => clearInterval(timer);
+  }, [selectedId, isLive, loadMessages]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -152,9 +169,10 @@ export default function MessagesPage() {
     if (!selectedId || !content) return;
 
     const convId = selectedId;
-    const tempId = `temp-${Date.now()}-${Math.random()}`;
+    const tempId = temporaryMessageId();
     const optimistic: ChatMsg = {
       id: tempId,
+      conversationId: convId,
       senderId: myUserId,
       senderType: "USER",
       content,
@@ -183,10 +201,9 @@ export default function MessagesPage() {
         `${API_ROUTES.conversations}/${convId}/messages`,
         { method: "POST", body: { content, askAi } },
       );
-      setMessages((prev) => {
-        const replaced = prev.map((m) => (m.id === tempId ? res.message : m));
-        return res.aiMessage ? [...replaced, res.aiMessage] : replaced;
-      });
+      if (openIdRef.current === convId) {
+        setMessages((prev) => applySentMessage(prev, tempId, res.aiMessage ? [res.message, res.aiMessage] : [res.message]));
+      }
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       toast.error("Không gửi được tin nhắn");

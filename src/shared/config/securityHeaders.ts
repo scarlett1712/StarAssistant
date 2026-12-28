@@ -17,10 +17,19 @@ export interface SecurityHeaderOptions {
    * nothing. Used to check a new policy against the real app before it is enforced.
    */
   reportOnly: boolean;
+  /** Address of the Supabase project, when live chat updates are configured. */
+  supabaseUrl?: string;
 }
 
 /** Third-party origins the browser itself contacts. Server-side requests (Gemini, news, Wikipedia) are not listed. */
 const CONNECT_SOURCES = ["https://api.open-meteo.com"];
+
+/** Live chat updates come from Supabase over a WebSocket, which is the only thing the browser asks of it. */
+function realtimeSource(supabaseUrl: string | undefined): string[] {
+  if (!supabaseUrl || !URL.canParse(supabaseUrl)) return [];
+  const { protocol, host } = new URL(supabaseUrl);
+  return [`${protocol === "http:" ? "ws" : "wss"}://${host}`];
+}
 
 /**
  * Build the Content-Security-Policy value.
@@ -30,14 +39,17 @@ const CONNECT_SOURCES = ["https://api.open-meteo.com"];
  * - img-src allows data: and blob: for avatars and the camera preview, which are stored as data URLs.
  * - frame-ancestors 'none' stops other sites embedding the app in a frame (clickjacking).
  */
-export function buildContentSecurityPolicy({ isDevelopment }: Pick<SecurityHeaderOptions, "isDevelopment">): string {
+export function buildContentSecurityPolicy({
+  isDevelopment,
+  supabaseUrl,
+}: Pick<SecurityHeaderOptions, "isDevelopment" | "supabaseUrl">): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": ["'self'", "'unsafe-inline'", ...(isDevelopment ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:"],
     "font-src": ["'self'", "data:"],
-    "connect-src": ["'self'", ...CONNECT_SOURCES, ...(isDevelopment ? ["ws:", "wss:"] : [])],
+    "connect-src": ["'self'", ...CONNECT_SOURCES, ...realtimeSource(supabaseUrl), ...(isDevelopment ? ["ws:", "wss:"] : [])],
     "media-src": ["'self'", "blob:"],
     "worker-src": ["'self'"],
     "manifest-src": ["'self'"],

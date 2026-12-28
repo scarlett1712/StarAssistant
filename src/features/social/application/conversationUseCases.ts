@@ -4,6 +4,7 @@ import { ROUTES } from "@/shared/config/routes";
 import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
 import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
+import { CONVERSATION_EVENTS, conversationChannel } from "../domain/conversationChannel";
 import { byLatestActivity, hasUnreadMessage, isUnread, uniqueDirectConversations } from "../domain/conversationList";
 import { conversationRepository } from "../infrastructure/conversationRepository";
 import { generateGroupChatReply } from "./groupChatAssistant";
@@ -15,9 +16,6 @@ const DEFAULT_GROUP_TITLE = "Nhóm bạn mới";
 const MIN_GROUP_PEERS = 2;
 const PUSH_PREVIEW_LENGTH = 80;
 const ASSISTANT_MENTION = /@star\b/i;
-
-/** Supabase Realtime channel of one conversation. */
-export const conversationChannel = (conversationId: string) => `conversation:${conversationId}`;
 
 /** The user's membership. Reports 404 to outsiders, so they cannot tell whether the conversation exists. */
 export async function requireConversationMember(conversationId: string, userId: string) {
@@ -116,7 +114,7 @@ async function postAssistantReply(conversationId: string) {
 }
 
 function broadcastMessage(conversationId: string, message: object) {
-  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), "new_message", { message }));
+  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), CONVERSATION_EVENTS.newMessage, { message }));
 }
 
 async function notifyOtherMembers(conversationId: string, senderId: string, senderName: string, content: string) {

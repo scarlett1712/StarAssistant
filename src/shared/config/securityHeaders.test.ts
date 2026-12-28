@@ -38,6 +38,12 @@ describe("buildContentSecurityPolicy", () => {
     expect(directive(development, "connect-src")).toEqual(expect.arrayContaining(["'self'", "ws:", "wss:"]));
   });
 
+  it("allows the live chat connection only when Supabase is configured", () => {
+    const configured = buildContentSecurityPolicy({ isDevelopment: false, supabaseUrl: "https://project.supabase.co/" });
+    expect(directive(configured, "connect-src")).toEqual(["'self'", "https://api.open-meteo.com", "wss://project.supabase.co"]);
+    expect(buildContentSecurityPolicy({ isDevelopment: false, supabaseUrl: "not a url" })).toBe(production);
+  });
+
   it("allows data and blob images for avatars and the camera preview", () => {
     expect(directive(production, "img-src")).toEqual(["'self'", "data:", "blob:"]);
   });

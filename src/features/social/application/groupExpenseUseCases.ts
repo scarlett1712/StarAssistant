@@ -2,9 +2,9 @@ import { badRequest, notFound } from "@/shared/application/errors";
 import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
 import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
 import { calculateSettlements, splitEqual } from "../domain/billSplit";
+import { CONVERSATION_EVENTS, conversationChannel } from "../domain/conversationChannel";
 import { conversationRepository } from "../infrastructure/conversationRepository";
 import { groupExpenseRepository } from "../infrastructure/groupExpenseRepository";
-import { conversationChannel } from "./conversationUseCases";
 import type { CreateGroupExpenseInput, SettleShareInput } from "./socialSchemas";
 
 // Callers must have checked membership with requireConversationMember before using these.
@@ -59,5 +59,5 @@ function splitExpense(input: CreateGroupExpenseInput, memberIds: ReadonlySet<str
 }
 
 function broadcastExpenseUpdate(conversationId: string, payload: { expenseId: string } | { shareId: string }) {
-  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), "expense_updated", payload));
+  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), CONVERSATION_EVENTS.expenseUpdated, payload));
 }

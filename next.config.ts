@@ -22,6 +22,7 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: buildSecurityHeaders({
           isDevelopment,
+          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
           // Set CSP_ENFORCE=true once the browser console shows no violations on any page. Until then violations are
           // only reported, so a missing source cannot break the app.
           reportOnly: process.env.CSP_ENFORCE !== "true",
