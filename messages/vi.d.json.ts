@@ -164,6 +164,8 @@ declare const messages: {
       "nutrition": "Măm măm",
       "calendar": "Lịch lịch",
       "budget": "Xèng xèng",
+      "friends": "Bạn bè",
+      "messages": "Nhắn tin",
       "chat": "Chat chat"
     },
     "a11y": {
