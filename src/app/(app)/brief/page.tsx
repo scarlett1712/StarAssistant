@@ -7,7 +7,7 @@ import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, Spinner } from "@/shared/ui/components";
-import type { MonthlyBriefStats } from "@/features/brief/application/monthlyBriefUseCases";
+import type { MonthlyBriefStats } from "@/features/brief/domain/monthlyBriefStats";
 
 interface BriefResponse {
   year: number;

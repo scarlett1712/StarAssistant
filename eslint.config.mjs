@@ -111,7 +111,7 @@ function architectureRules() {
     group: ["@/features/*", "@/features/**"],
     message: "Không import chéo giữa các feature ở domain/application. Đưa phần dùng chung vào src/shared, hoặc thêm ngoại lệ có chủ đích trong CROSS_FEATURE_APPLICATION.",
   };
-  const FEATURES = ["auth", "budget", "calendar", "chat", "dashboard", "diary", "health", "notifications", "nutrition", "profile", "search", "settings", "tasks", "water"];
+  const FEATURES = ["auth", "brief", "budget", "calendar", "chat", "dashboard", "diary", "friends", "health", "notifications", "nutrition", "profile", "search", "settings", "social", "tasks", "water"];
   /** A feature's own files may import each other through the alias; only other features are flagged. */
   const otherFeatures = (self) => ({
     group: ["@/features/*/presentation/**", `!@/features/${self}/presentation/**`],
@@ -119,8 +119,9 @@ function architectureRules() {
   });
   const rule = (...patterns) => ["error", { patterns }];
   // Features whose use cases deliberately call other features' use cases: the assistant's tools (chat),
-  // a diary entry that also creates a meal or transaction (diary), and recalculating the water goal (profile).
-  const CROSS_FEATURE_APPLICATION = ["chat", "diary", "profile"];
+  // a diary entry that also creates a meal or transaction (diary), recalculating the water goal (profile), and checking
+  // who the user's friends are before sharing anything with them (social).
+  const CROSS_FEATURE_APPLICATION = ["chat", "diary", "profile", "social"];
   const tests = ["**/*.test.ts", "**/*.test.tsx"];
 
   return [
