@@ -70,16 +70,18 @@ export const conversationRepository = {
     return db.conversationMember.findMany({ where: { conversationId }, select: { userId: true } });
   },
 
-  listConversationMessages(conversationId: string, take = 150) {
-    return db.message.findMany({
+  /** The newest `take` messages, oldest first as a chat shows them. */
+  async listConversationMessages(conversationId: string, take = 150) {
+    const newestFirst = await db.message.findMany({
       where: { conversationId },
       include: {
         sender: { select: userSummarySelect },
         replyToPhoto: { select: { id: true, caption: true, dateKey: true } },
       },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take,
     });
+    return newestFirst.reverse();
   },
 
   listRecentConversationMessages(conversationId: string, take = 15) {
