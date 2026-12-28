@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
+import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { badRequest } from "@/shared/application/errors";
-import { db } from "@/shared/infrastructure/db";
 import { readJson, withUser } from "@/shared/presentation/http";
 
 const ruleSchema = z.object({
@@ -16,9 +16,5 @@ export const PUT = withUser(async (req, userId) => {
     throw badRequest("common.invalidData");
   }
 
-  return db.calendarShareRule.upsert({
-    where: { ownerId_viewerId: { ownerId: userId, viewerId: body.viewerId } },
-    create: { ownerId: userId, viewerId: body.viewerId, level: body.level },
-    update: { level: body.level },
-  });
+  return socialRepository.upsertCalendarShareRule(userId, body.viewerId, body.level);
 });

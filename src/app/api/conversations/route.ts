@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
+import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { badRequest } from "@/shared/application/errors";
-import { db } from "@/shared/infrastructure/db";
 import { readJson, withUser } from "@/shared/presentation/http";
 
 const createSchema = z.object({
@@ -11,27 +11,7 @@ const createSchema = z.object({
 });
 
 export const GET = withUser(async (_req, userId) => {
-  const conversations = await db.conversation.findMany({
-    where: {
-      members: { some: { userId } },
-    },
-    include: {
-      members: {
-        include: {
-          user: { select: { id: true, name: true, username: true, image: true } },
-        },
-      },
-      messages: {
-        orderBy: { createdAt: "desc" },
-        take: 1,
-        include: {
-          sender: { select: { id: true, name: true } },
-        },
-      },
-    },
-    orderBy: { updatedAt: "desc" },
-  });
-
+  const conversations = await socialRepository.findUserConversations(userId);
   return conversations.map((c) => ({
     ...c,
     lastMessage: c.messages[0] ?? null,
@@ -50,63 +30,20 @@ export const POST = withUser(async (req, userId) => {
 
   if (body.type === "DIRECT") {
     const peerId = validTargets[0];
-    const existing = await db.conversation.findFirst({
-      where: {
-        type: "DIRECT",
-        AND: [
-          { members: { some: { userId } } },
-          { members: { some: { userId: peerId } } },
-        ],
-      },
-      include: {
-        members: {
-          include: {
-            user: { select: { id: true, name: true, username: true, image: true } },
-          },
-        },
-      },
-    });
+    const existing = await socialRepository.findDirectConversation(userId, peerId);
     if (existing) return existing;
 
-    return db.conversation.create({
-      data: {
-        type: "DIRECT",
-        createdBy: userId,
-        members: {
-          create: [
-            { userId, role: "ADMIN" },
-            { userId: peerId, role: "MEMBER" },
-          ],
-        },
-      },
-      include: {
-        members: {
-          include: {
-            user: { select: { id: true, name: true, username: true, image: true } },
-          },
-        },
-      },
+    return socialRepository.createConversation({
+      type: "DIRECT",
+      createdBy: userId,
+      peerIds: [peerId],
     });
   }
 
-  return db.conversation.create({
-    data: {
-      type: "GROUP",
-      title: body.title || "Nhóm bạn mới",
-      createdBy: userId,
-      members: {
-        create: [
-          { userId, role: "ADMIN" },
-          ...validTargets.map((id) => ({ userId: id, role: "MEMBER" as const })),
-        ],
-      },
-    },
-    include: {
-      members: {
-        include: {
-          user: { select: { id: true, name: true, username: true, image: true } },
-        },
-      },
-    },
+  return socialRepository.createConversation({
+    type: "GROUP",
+    title: body.title || "Nhóm bạn mới",
+    createdBy: userId,
+    peerIds: validTargets,
   });
 });

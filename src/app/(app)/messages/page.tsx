@@ -257,7 +257,7 @@ export default function MessagesPage() {
                         : "bg-gray-50 text-gray-800"
                     }`}
                   >
-                    <div className="text-[11px] font-black text-primary mb-0.5">
+                    <div className="text-2xs font-black text-primary mb-0.5">
                       {m.senderType === "AI" ? "Star AI ⭐" : m.sender?.name || "Thành viên"}
                     </div>
                     <div className="whitespace-pre-line">{m.content}</div>

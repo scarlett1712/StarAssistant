@@ -1,6 +1,6 @@
 import { z } from "zod";
+import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { notFound } from "@/shared/application/errors";
-import { db } from "@/shared/infrastructure/db";
 import { postChatCompletion } from "@/shared/infrastructure/llmGateway";
 import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
 import { readJson, withUser } from "@/shared/presentation/http";
@@ -17,25 +17,11 @@ export const GET = withUser(async (req, userId) => {
   const segments = new URL(req.url).pathname.split("/").filter(Boolean);
   const conversationId = segments[segments.indexOf("conversations") + 1];
 
-  const member = await db.conversationMember.findUnique({
-    where: { conversationId_userId: { conversationId, userId } },
-  });
+  const member = await socialRepository.findConversationMember(conversationId, userId);
   if (!member) throw notFound("common.notFound");
 
-  const messages = await db.message.findMany({
-    where: { conversationId },
-    include: {
-      sender: { select: { id: true, name: true, username: true, image: true } },
-      replyToPhoto: { select: { id: true, caption: true, dateKey: true } },
-    },
-    orderBy: { createdAt: "asc" },
-    take: 150,
-  });
-
-  await db.conversationMember.update({
-    where: { id: member.id },
-    data: { lastReadAt: new Date() },
-  });
+  const messages = await socialRepository.listConversationMessages(conversationId, 150);
+  await socialRepository.markConversationRead(member.id);
 
   return messages;
 });
@@ -44,31 +30,20 @@ export const POST = withUser(async (req, userId) => {
   const segments = new URL(req.url).pathname.split("/").filter(Boolean);
   const conversationId = segments[segments.indexOf("conversations") + 1];
 
-  const member = await db.conversationMember.findUnique({
-    where: { conversationId_userId: { conversationId, userId } },
-  });
+  const member = await socialRepository.findConversationMember(conversationId, userId);
   if (!member) throw notFound("common.notFound");
 
   const body = sendSchema.parse(await readJson(req));
 
-  const userMessage = await db.message.create({
-    data: {
-      conversationId,
-      senderId: userId,
-      senderType: "USER",
-      content: body.content,
-      replyToPhotoId: body.replyToPhotoId ?? null,
-    },
-    include: {
-      sender: { select: { id: true, name: true, username: true, image: true } },
-      replyToPhoto: { select: { id: true, caption: true, dateKey: true } },
-    },
+  const userMessage = await socialRepository.createMessage({
+    conversationId,
+    senderId: userId,
+    senderType: "USER",
+    content: body.content,
+    replyToPhotoId: body.replyToPhotoId ?? null,
   });
 
-  await db.conversation.update({
-    where: { id: conversationId },
-    data: { updatedAt: new Date() },
-  });
+  await socialRepository.touchConversation(conversationId);
 
   await broadcastSupabaseEvent(`conversation:${conversationId}`, "new_message", {
     message: userMessage,
@@ -80,18 +55,8 @@ export const POST = withUser(async (req, userId) => {
   if (shouldCallAi) {
     // Only feed recent group messages & group expenses — NEVER leak private health/wallet/hidden calendar data!
     const [recentMsgs, groupExpenses] = await Promise.all([
-      db.message.findMany({
-        where: { conversationId },
-        include: { sender: { select: { name: true } } },
-        orderBy: { createdAt: "desc" },
-        take: 15,
-      }),
-      db.groupExpense.findMany({
-        where: { conversationId },
-        include: { paidBy: { select: { name: true } } },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-      }),
+      socialRepository.listRecentConversationMessages(conversationId, 15),
+      socialRepository.listGroupExpenses(conversationId, 20),
     ]);
 
     const transcript = recentMsgs
@@ -135,17 +100,11 @@ export const POST = withUser(async (req, userId) => {
       // keep fallback replyText
     }
 
-    aiMessage = await db.message.create({
-      data: {
-        conversationId,
-        senderId: null,
-        senderType: "AI",
-        content: replyText,
-      },
-      include: {
-        sender: { select: { id: true, name: true, username: true, image: true } },
-        replyToPhoto: { select: { id: true, caption: true, dateKey: true } },
-      },
+    aiMessage = await socialRepository.createMessage({
+      conversationId,
+      senderId: null,
+      senderType: "AI",
+      content: replyText,
     });
 
     await broadcastSupabaseEvent(`conversation:${conversationId}`, "new_message", {

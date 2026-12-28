@@ -1,6 +1,7 @@
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
-import { db } from "@/shared/infrastructure/db";
+import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { withUser } from "@/shared/presentation/http";
+import { colors } from "@/shared/theme/tokens";
 
 export const GET = withUser(async (req, userId) => {
   const { searchParams } = new URL(req.url);
@@ -11,10 +12,7 @@ export const GET = withUser(async (req, userId) => {
   const friendIds = await getAcceptedFriendIds(userId);
 
   if (!friendId) {
-    const [rulesOut, rulesIn] = await Promise.all([
-      db.calendarShareRule.findMany({ where: { ownerId: userId } }),
-      db.calendarShareRule.findMany({ where: { viewerId: userId } }),
-    ]);
+    const [rulesOut, rulesIn] = await socialRepository.getCalendarShareRules(userId);
     return {
       outgoingRules: rulesOut,
       incomingRules: rulesIn,
@@ -26,24 +24,14 @@ export const GET = withUser(async (req, userId) => {
     return { level: "NONE", events: [] };
   }
 
-  const rule = await db.calendarShareRule.findUnique({
-    where: { ownerId_viewerId: { ownerId: friendId, viewerId: userId } },
-  });
+  const rule = await socialRepository.getCalendarShareRule(friendId, userId);
   const defaultLevel = rule?.level ?? "NONE";
 
   const now = new Date();
   const start = startRaw ? new Date(startRaw) : new Date(now.getFullYear(), now.getMonth(), 1);
   const end = endRaw ? new Date(endRaw) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
 
-  const rawEvents = await db.calendarEvent.findMany({
-    where: {
-      userId: friendId,
-      startAt: { lte: end },
-      endAt: { gte: start },
-      visibility: { not: "PRIVATE" },
-    },
-    orderBy: { startAt: "asc" },
-  });
+  const rawEvents = await socialRepository.findSharedCalendarEvents(friendId, start, end);
 
   const events = rawEvents
     .map((ev) => {
@@ -62,7 +50,7 @@ export const GET = withUser(async (req, userId) => {
           allDay: ev.allDay,
           title: "Bận",
           description: null,
-          color: "#9CA3AF",
+          color: colors.inkMuted,
           visibility: "BUSY_ONLY",
         };
       }

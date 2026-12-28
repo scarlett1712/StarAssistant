@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
+import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { badRequest, notFound } from "@/shared/application/errors";
-import { db } from "@/shared/infrastructure/db";
 import { readJson, withUser } from "@/shared/presentation/http";
 
 const inviteSchema = z.object({
@@ -14,54 +14,24 @@ const respondSchema = z.object({
   status: z.enum(["ACCEPTED", "DECLINED"]),
 });
 
-export const GET = withUser(async (_req, userId) => {
-  return db.calendarEventParticipant.findMany({
-    where: { userId },
-    include: {
-      event: {
-        include: {
-          user: { select: { id: true, name: true, username: true, image: true } },
-        },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-});
+export const GET = withUser(async (_req, userId) => socialRepository.findEventInvites(userId));
 
 export const POST = withUser(async (req, userId) => {
   const body = inviteSchema.parse(await readJson(req));
-  const event = await db.calendarEvent.findFirst({ where: { id: body.eventId, userId } });
+  const event = await socialRepository.findOwnedEvent(body.eventId, userId);
   if (!event) throw notFound("common.notFound");
 
   const friendIds = await getAcceptedFriendIds(userId);
   const validIds = body.userIds.filter((id) => friendIds.includes(id));
   if (validIds.length === 0) throw badRequest("common.invalidData");
 
-  await db.calendarEventParticipant.createMany({
-    data: validIds.map((uid) => ({
-      eventId: event.id,
-      userId: uid,
-      role: "MEMBER",
-      status: "INVITED",
-    })),
-    skipDuplicates: true,
-  });
-
-  return db.calendarEventParticipant.findMany({
-    where: { eventId: event.id },
-    include: { user: { select: { id: true, name: true, username: true, image: true } } },
-  });
+  return socialRepository.createEventInvites(event.id, validIds);
 });
 
 export const PATCH = withUser(async (req, userId) => {
   const body = respondSchema.parse(await readJson(req));
-  const invite = await db.calendarEventParticipant.findFirst({
-    where: { id: body.inviteId, userId },
-  });
+  const invite = await socialRepository.findEventInvite(body.inviteId, userId);
   if (!invite) throw notFound("common.notFound");
 
-  return db.calendarEventParticipant.update({
-    where: { id: invite.id },
-    data: { status: body.status },
-  });
+  return socialRepository.updateEventInviteStatus(invite.id, body.status);
 });

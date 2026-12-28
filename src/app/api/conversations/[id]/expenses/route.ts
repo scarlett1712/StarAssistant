@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { calculateSettlements, splitEqual } from "@/features/social/domain/billSplit";
+import { socialRepository } from "@/features/social/infrastructure/socialRepository";
 import { badRequest, notFound } from "@/shared/application/errors";
-import { db } from "@/shared/infrastructure/db";
 import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
 import { readJson, withUser } from "@/shared/presentation/http";
 
@@ -27,40 +27,21 @@ function extractConversationId(url: string): string {
 
 export const GET = withUser(async (req, userId) => {
   const conversationId = extractConversationId(req.url);
-  const member = await db.conversationMember.findUnique({
-    where: { conversationId_userId: { conversationId, userId } },
-  });
+  const member = await socialRepository.findConversationMember(conversationId, userId);
   if (!member) throw notFound("common.notFound");
 
-  const expenses = await db.groupExpense.findMany({
-    where: { conversationId },
-    include: {
-      paidBy: { select: { id: true, name: true, username: true, image: true } },
-      shares: {
-        include: {
-          user: { select: { id: true, name: true, username: true, image: true } },
-        },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-
+  const expenses = await socialRepository.listGroupExpenses(conversationId);
   const settlements = calculateSettlements(expenses);
   return { expenses, settlements };
 });
 
 export const POST = withUser(async (req, userId) => {
   const conversationId = extractConversationId(req.url);
-  const member = await db.conversationMember.findUnique({
-    where: { conversationId_userId: { conversationId, userId } },
-  });
+  const member = await socialRepository.findConversationMember(conversationId, userId);
   if (!member) throw notFound("common.notFound");
 
   const body = createExpenseSchema.parse(await readJson(req));
-  const members = await db.conversationMember.findMany({
-    where: { conversationId },
-    select: { userId: true },
-  });
+  const members = await socialRepository.listConversationMembers(conversationId);
   const allowedIds = new Set(members.map((m) => m.userId));
   const paidByUserId = body.paidByUserId && allowedIds.has(body.paidByUserId) ? body.paidByUserId : userId;
 
@@ -68,39 +49,23 @@ export const POST = withUser(async (req, userId) => {
   if (body.splitType === "EXACT" && body.exactShares && body.exactShares.length > 0) {
     shares = body.exactShares.filter((s) => allowedIds.has(s.userId));
   } else {
-    const targetIds = (body.memberIds && body.memberIds.length > 0
-      ? body.memberIds.filter((id) => allowedIds.has(id))
-      : [...allowedIds]);
+    const targetIds =
+      body.memberIds && body.memberIds.length > 0
+        ? body.memberIds.filter((id) => allowedIds.has(id))
+        : [...allowedIds];
     shares = splitEqual(body.amount, targetIds);
   }
 
   if (shares.length === 0) throw badRequest("common.invalidData");
 
-  const expense = await db.groupExpense.create({
-    data: {
-      conversationId,
-      paidByUserId,
-      title: body.title,
-      amount: Math.round(body.amount),
-      splitType: body.splitType,
-      note: body.note ?? null,
-      shares: {
-        create: shares.map((s) => ({
-          userId: s.userId,
-          shareAmount: Math.round(s.shareAmount),
-          settled: s.userId === paidByUserId,
-          settledAt: s.userId === paidByUserId ? new Date() : null,
-        })),
-      },
-    },
-    include: {
-      paidBy: { select: { id: true, name: true, username: true, image: true } },
-      shares: {
-        include: {
-          user: { select: { id: true, name: true, username: true, image: true } },
-        },
-      },
-    },
+  const expense = await socialRepository.createGroupExpense({
+    conversationId,
+    paidByUserId,
+    title: body.title,
+    amount: body.amount,
+    splitType: body.splitType,
+    note: body.note ?? null,
+    shares,
   });
 
   await broadcastSupabaseEvent(`conversation:${conversationId}`, "expense_updated", {
@@ -112,24 +77,14 @@ export const POST = withUser(async (req, userId) => {
 
 export const PATCH = withUser(async (req, userId) => {
   const conversationId = extractConversationId(req.url);
-  const member = await db.conversationMember.findUnique({
-    where: { conversationId_userId: { conversationId, userId } },
-  });
+  const member = await socialRepository.findConversationMember(conversationId, userId);
   if (!member) throw notFound("common.notFound");
 
   const body = settleSchema.parse(await readJson(req));
-  const share = await db.groupExpenseShare.findFirst({
-    where: { id: body.shareId, expense: { conversationId } },
-  });
+  const share = await socialRepository.findGroupExpenseShare(body.shareId, conversationId);
   if (!share) throw notFound("common.notFound");
 
-  const updated = await db.groupExpenseShare.update({
-    where: { id: share.id },
-    data: {
-      settled: body.settled,
-      settledAt: body.settled ? new Date() : null,
-    },
-  });
+  const updated = await socialRepository.updateGroupExpenseShare(share.id, body.settled);
 
   await broadcastSupabaseEvent(`conversation:${conversationId}`, "expense_updated", {
     shareId: updated.id,
