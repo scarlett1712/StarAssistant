@@ -252,31 +252,17 @@ export default function FriendsPage() {
           </h1>
           <p className="text-sm text-gray-500">Tìm bạn qua tên/email, xem Locket & lịch chung của bạn bè</p>
         </div>
-        <div className="flex items-center flex-wrap gap-2">
-          <Link
-            href={ROUTES.messages}
-            className="relative inline-flex items-center gap-1.5 rounded-full bg-white border border-purple-100 px-4 py-2 text-xs font-black text-primary shadow-sm hover:bg-purple-50 transition"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Nhắn tin
-            {unreadConvs > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center rounded-full bg-danger text-white text-2xs font-black min-w-[18px] h-[18px] px-1">
-                {unreadConvs > 9 ? "9+" : unreadConvs}
-              </span>
-            )}
-          </Link>
-          <SegmentedControl
-            surface="white"
-            options={[
-              { value: "friends", label: "Bạn bè" },
-              { value: "feed", label: "Locket" },
-              { value: "calendar", label: "Lịch chung" },
-            ]}
-            value={tab}
-            onChange={setTab}
-            className="w-full sm:w-80"
-          />
-        </div>
+        <SegmentedControl
+          surface="white"
+          options={[
+            { value: "friends", label: "Bạn bè" },
+            { value: "feed", label: "Locket" },
+            { value: "calendar", label: "Lịch chung" },
+          ]}
+          value={tab}
+          onChange={setTab}
+          className="w-full sm:w-80"
+        />
       </div>
 
       {tab === "friends" && (
@@ -340,7 +326,21 @@ export default function FriendsPage() {
           )}
 
           <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-3">
-            <h2 className="text-base font-black text-purple-950">Danh sách bạn bè ({friends.length})</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-black text-purple-950">Danh sách bạn bè ({friends.length})</h2>
+              <Link
+                href={ROUTES.messages}
+                className="relative inline-flex items-center gap-1.5 rounded-full bg-purple-50 border border-purple-100 px-3.5 py-1.5 text-xs font-black text-primary hover:bg-purple-100 transition"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                Nhắn tin
+                {unreadConvs > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center rounded-full bg-danger text-white text-2xs font-black min-w-[18px] h-[18px] px-1">
+                    {unreadConvs > 9 ? "9+" : unreadConvs}
+                  </span>
+                )}
+              </Link>
+            </div>
             {friends.length === 0 ? (
               <p className="text-sm text-gray-400">Chưa có bạn bè nào. Tìm và gửi lời mời phía trên nhé!</p>
             ) : (
