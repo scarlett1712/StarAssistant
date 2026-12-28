@@ -146,7 +146,7 @@ export default function MessagesPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1 className="text-2xl font-black text-purple-950 flex items-center gap-2">
           <MessageCircle className="h-6 w-6 text-primary" />
-          Tin nhắn & Nhóm
+          Nhắn tin
         </h1>
         <Button size="sm" onClick={() => setCreatingGroup((v) => !v)} icon={<Plus className="h-4 w-4" />}>
           Tạo nhóm mới

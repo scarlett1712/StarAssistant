@@ -111,7 +111,7 @@ export default function FriendsPage() {
       <div>
         <h1 className="text-2xl font-black text-purple-950 flex items-center gap-2">
           <Users className="h-6 w-6 text-primary" />
-          Bạn bè & Chia sẻ
+          Bạn bè
         </h1>
         <p className="text-sm text-gray-500">Tìm bạn qua tên/email, chia sẻ Locket & quyền xem lịch cá nhân</p>
       </div>
