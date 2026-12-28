@@ -39,7 +39,8 @@ export default function DiaryScreen() {
 
   const selectedDateKey = toLocalDateKey(selectedDate);
   const selectedMonthKey = toLocalMonthKey(selectedDate);
-  const isFutureDay = selectedDateKey > toLocalDateKey(new Date());
+  const todayKey = toLocalDateKey(new Date());
+  const isToday = selectedDateKey === todayKey;
 
   // True once the user has typed or picked a mood that is not saved yet. A background refresh (for example when the
   // browser tab regains focus) must not replace what they are writing. Declared before the load effects: cached data
@@ -192,7 +193,7 @@ export default function DiaryScreen() {
           <h1 className="text-xl sm:text-2xl font-extrabold text-gray-800">{t("title")}</h1>
           <p className="text-sm text-gray-500 mt-0.5">{t("subtitle")}</p>
         </div>
-        <Button icon={<Camera className="h-4 w-4" />} disabled={isFutureDay} onClick={() => setCaptureOpen(true)}>
+        <Button icon={<Camera className="h-4 w-4" />} onClick={() => setCaptureOpen(true)}>
           {t("captureBtn")}
         </Button>
       </div>
@@ -279,7 +280,7 @@ export default function DiaryScreen() {
               <h2 className="text-lg font-bold text-gray-800">
                 {t("photosTab", { count: String(dayPhotos.length) })} — {format(parseISO(selectedDateKey), "dd/MM/yyyy")}
               </h2>
-              {!isFutureDay && (
+              {isToday && (
                 <Button size="sm" variant="secondary" icon={<Camera className="h-4 w-4" />} onClick={() => setCaptureOpen(true)}>
                   {t("captureBtn")}
                 </Button>
@@ -290,7 +291,7 @@ export default function DiaryScreen() {
               <div className="flex h-60 flex-col items-center justify-center rounded-3xl border border-dashed border-gray-200 text-center">
                 <Camera className="mb-3 h-10 w-10 text-gray-300" />
                 <p className="text-sm font-bold text-gray-500">{t("noPhotosDay")}</p>
-                {!isFutureDay && <p className="mt-1 text-xs text-gray-400">{t("noPhotosHint")}</p>}
+                {isToday && <p className="mt-1 text-xs text-gray-400">{t("noPhotosHint")}</p>}
               </div>
             ) : (
               <div className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin">
@@ -362,12 +363,13 @@ export default function DiaryScreen() {
         </div>
       </div>
 
-      {/* Camera / Upload Modal */}
+      {/* Camera / Upload Modal — always posts to today */}
       <DiaryCaptureModal
         open={captureOpen}
-        dateKey={selectedDateKey}
+        dateKey={todayKey}
         onClose={() => setCaptureOpen(false)}
         onSaved={() => {
+          setSelectedDate(new Date());
           loadMonth();
           loadDay();
         }}
