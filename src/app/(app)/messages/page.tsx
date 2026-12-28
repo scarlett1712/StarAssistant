@@ -1,21 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { ChevronLeft, ChevronRight, MessageCircle, Plus, Send, Sparkles, Users, Wallet } from "lucide-react";
-import { CONVERSATION_EVENTS, conversationChannel } from "@/features/social/domain/conversationChannel";
-import { applySentMessage, mergeServerMessages, temporaryMessageId, type ChatMsg } from "@/features/social/presentation/chatMessages";
-import { apiRequest } from "@/shared/client/api";
+import { isChatMessage, type ChatMsg } from "@/features/social/presentation/chatMessages";
+import { useConversationMessages } from "@/features/social/presentation/hooks/useConversationMessages";
+import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
-import { subscribeToRealtime } from "@/shared/client/realtime";
+import { subscribeToUserEvents } from "@/shared/client/userEvents";
 import { API_ROUTES, ASSETS, ROUTES } from "@/shared/config/routes";
+import { USER_EVENTS } from "@/shared/config/userEvents";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, TextInput, useToast } from "@/shared/ui/components";
 
-/** Without a live connection, new messages are found only by asking. */
-const POLLING_REFRESH_MS = 4_000;
-/** With one, this only catches an event that got lost. */
-const LIVE_REFRESH_MS = 30_000;
+/** Scrolling this close to the top loads older messages. */
+const LOAD_OLDER_WITHIN_PX = 60;
 
 interface Member {
   userId: string;
@@ -28,6 +27,9 @@ interface Conversation {
   title: string | null;
   updatedAt: string;
   members: Member[];
+  /** Number of the newest message. */
+  lastSeq?: number;
+  unreadCount?: number;
   lastMessage?: { content: string; createdAt: string; sender?: { name: string | null } | null } | null;
 }
 
@@ -57,9 +59,7 @@ export default function MessagesPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [text, setText] = useState("");
-  const [aiThinking, setAiThinking] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [showSplit, setShowSplit] = useState(false);
@@ -75,31 +75,23 @@ export default function MessagesPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   /** The conversation on screen, so an answer that arrives after switching is not shown in the wrong one. */
   const openIdRef = useRef<string | null>(null);
-  /** The conversation whose events arrive live, if any. */
-  const [liveId, setLiveId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const scrollTopRef = useRef(0);
+  /** Height of the message list before older messages were added above. */
+  const heightBeforeOlderRef = useRef<number | null>(null);
+  const { messages, receive, send, resend, hasOlder, loadOlder, loadingOlder, assistantThinking, isLive } =
+    useConversationMessages(selectedId, myUserId);
 
   const loadConvs = useCallback(async () => {
+    const show = (list: Conversation[]) => {
+      setConversations(list);
+      setSelectedId((current) => current ?? list[0]?.id ?? null);
+    };
     const cached = getCachedData<Conversation[]>("messages:convs");
-    if (cached) {
-      setConversations(cached);
-      if (!selectedId && cached[0]) setSelectedId(cached[0].id);
-    }
-    const list = await apiRequest<Conversation[]>(API_ROUTES.conversations);
-    const sorted = sortByLatest(list);
-    setConversations(sorted);
+    if (cached) show(cached);
+    const sorted = sortByLatest(await apiRequest<Conversation[]>(API_ROUTES.conversations));
+    show(sorted);
     setCachedData("messages:convs", sorted);
-    if (!selectedId && sorted[0]) setSelectedId(sorted[0].id);
-  }, [selectedId]);
-
-  const loadMessages = useCallback(async (id: string) => {
-    const cacheKey = `messages:thread:${id}`;
-    const cached = getCachedData<ChatMsg[]>(cacheKey);
-    if (cached) {
-      setMessages((prev) => mergeServerMessages(prev, cached, id));
-    }
-    const list = await apiRequest<ChatMsg[]>(`${API_ROUTES.conversations}/${id}/messages`);
-    setCachedData(cacheKey, list);
-    if (openIdRef.current === id) setMessages((prev) => mergeServerMessages(prev, list, id));
   }, []);
 
   const loadExpenses = useCallback(async (id: string) => {
@@ -111,48 +103,81 @@ export default function MessagesPage() {
     setCachedData(cacheKey, data);
   }, []);
 
+  // Load again when the connection comes back, because events sent meanwhile were lost.
   useEffect(() => {
     loadConvs().catch(() => undefined);
+  }, [loadConvs, isLive]);
+
+  useEffect(() => {
     apiRequest<{ friends: { id: string; name: string | null; email: string }[] }>(API_ROUTES.friends.root)
       .then((d) => setFriends(d.friends || []))
       .catch(() => undefined);
-  }, [loadConvs]);
+  }, []);
 
   useEffect(() => {
     openIdRef.current = selectedId;
-    if (!selectedId) return;
-    const refreshMessages = () => void loadMessages(selectedId).catch(() => undefined);
-    const refreshExpenses = () => void loadExpenses(selectedId).catch(() => undefined);
-    refreshMessages();
-    refreshExpenses();
+    if (selectedId) loadExpenses(selectedId).catch(() => undefined);
+  }, [selectedId, loadExpenses]);
 
-    return subscribeToRealtime({
-      topic: conversationChannel(selectedId),
-      handlers: {
-        [CONVERSATION_EVENTS.newMessage]: refreshMessages,
-        [CONVERSATION_EVENTS.expenseUpdated]: refreshExpenses,
+  const knownIds = conversations.map((c) => c.id).join();
+  useEffect(() => {
+    const showInList = (message: ChatMsg & { seq: number }) => {
+      const id = message.conversationId;
+      if (!knownIds.split(",").includes(id)) {
+        void loadConvs().catch(() => undefined);
+        return;
+      }
+      setConversations((prev) =>
+        sortByLatest(
+          prev.map((c) => {
+            if (c.id !== id || message.seq <= (c.lastSeq ?? 0)) return c;
+            const isRead = message.senderId === myUserId || (openIdRef.current === id && !document.hidden);
+            return { ...c, lastSeq: message.seq, lastMessage: message, unreadCount: isRead ? 0 : (c.unreadCount ?? 0) + 1 };
+          }),
+        ),
+      );
+    };
+    return subscribeToUserEvents({
+      [USER_EVENTS.newMessage]: (payload) => {
+        const { message } = (payload ?? {}) as { message?: unknown };
+        if (!isChatMessage(message)) return;
+        receive(message);
+        showInList(message);
       },
-      onConnectionChange: (connected) => {
-        setLiveId(connected ? selectedId : null);
-        // Pick up what was sent before the connection opened or while it was lost.
-        if (connected) refreshMessages();
+      [USER_EVENTS.expenseUpdated]: (payload) => {
+        const id = openIdRef.current;
+        if (id && (payload as { conversationId?: unknown } | null)?.conversationId === id) loadExpenses(id).catch(() => undefined);
       },
     });
-  }, [selectedId, loadMessages, loadExpenses]);
+  }, [knownIds, myUserId, receive, loadConvs, loadExpenses]);
 
-  const isLive = selectedId !== null && liveId === selectedId;
-  useEffect(() => {
-    if (!selectedId) return;
-    const timer = setInterval(
-      () => void loadMessages(selectedId).catch(() => undefined),
-      isLive ? LIVE_REFRESH_MS : POLLING_REFRESH_MS,
-    );
-    return () => clearInterval(timer);
-  }, [selectedId, isLive, loadMessages]);
-
+  // Follow the conversation when something is added at the end, but not when older messages are added above.
+  const lastId = messages.at(-1)?.id;
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, aiThinking]);
+  }, [lastId, assistantThinking]);
+
+  // Keep the same messages in view when older ones are added above them.
+  const firstId = messages[0]?.id;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list && heightBeforeOlderRef.current !== null) list.scrollTop += list.scrollHeight - heightBeforeOlderRef.current;
+    heightBeforeOlderRef.current = null;
+  }, [firstId]);
+
+  const showOlder = () => {
+    if (!hasOlder || loadingOlder) return;
+    heightBeforeOlderRef.current = listRef.current?.scrollHeight ?? null;
+    loadOlder().catch(() => {
+      heightBeforeOlderRef.current = null;
+      toast.error("Không tải được tin nhắn cũ");
+    });
+  };
+
+  const openConversation = (id: string) => {
+    setSelectedId(id);
+    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)));
+  };
 
   const activeConv = conversations.find((c) => c.id === selectedId) ?? null;
   const memberName = (uid: string) =>
@@ -164,52 +189,20 @@ export default function MessagesPage() {
     return peer?.user.name || peer?.user.username || "Bạn bè";
   };
 
-  const handleSend = async (askAi = false) => {
+  const reportSendError = (error: unknown) => {
+    toast.error(apiErrorMessage(error, "Không gửi được tin nhắn. Bấm Gửi lại để thử lần nữa."));
+  };
+
+  const handleSend = (askAi = false) => {
     const content = text.trim();
     if (!selectedId || !content) return;
-
-    const convId = selectedId;
-    const tempId = temporaryMessageId();
-    const optimistic: ChatMsg = {
-      id: tempId,
-      conversationId: convId,
-      senderId: myUserId,
-      senderType: "USER",
-      content,
-      createdAt: new Date().toISOString(),
-      sender: { id: myUserId ?? "", name: session?.user?.name ?? "Bạn" },
-    };
-
-    // Instant optimistic update — clear input immediately, never lock buttons!
+    // Clear the input at once and never lock the buttons. A message that fails stays on screen with a retry button.
     setText("");
-    setMessages((prev) => [...prev, optimistic]);
+    const createdAt = new Date().toISOString();
     setConversations((prev) =>
-      sortByLatest(
-        prev.map((c) =>
-          c.id === convId
-            ? { ...c, updatedAt: optimistic.createdAt, lastMessage: { content, createdAt: optimistic.createdAt } }
-            : c,
-        ),
-      ),
+      sortByLatest(prev.map((c) => (c.id === selectedId ? { ...c, updatedAt: createdAt, lastMessage: { content, createdAt } } : c))),
     );
-
-    const expectsAi = askAi || /@star\b/i.test(content);
-    if (expectsAi) setAiThinking(true);
-
-    try {
-      const res = await apiRequest<{ message: ChatMsg; aiMessage?: ChatMsg | null }>(
-        `${API_ROUTES.conversations}/${convId}/messages`,
-        { method: "POST", body: { content, askAi } },
-      );
-      if (openIdRef.current === convId) {
-        setMessages((prev) => applySentMessage(prev, tempId, res.aiMessage ? [res.message, res.aiMessage] : [res.message]));
-      }
-    } catch {
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      toast.error("Không gửi được tin nhắn");
-    } finally {
-      if (expectsAi) setAiThinking(false);
-    }
+    send(content, askAi).catch(reportSendError);
   };
 
   const handleCreateGroup = async () => {
@@ -336,7 +329,7 @@ export default function MessagesPage() {
                 return (
                   <button
                     key={c.id}
-                    onClick={() => setSelectedId(c.id)}
+                    onClick={() => openConversation(c.id)}
                     title={label}
                     className={`w-full text-left rounded-2xl transition flex items-center gap-2.5 ${
                       sidebarCollapsed ? "justify-center p-2" : "px-3.5 py-2.5"
@@ -369,6 +362,11 @@ export default function MessagesPage() {
                           <div className="text-xs text-gray-500 truncate mt-0.5">{c.lastMessage.content}</div>
                         )}
                       </div>
+                    )}
+                    {!sidebarCollapsed && c.id !== selectedId && (c.unreadCount ?? 0) > 0 && (
+                      <span className="min-w-5 rounded-full bg-primary px-1.5 py-0.5 text-2xs font-black text-white text-center shrink-0">
+                        {c.unreadCount}
+                      </span>
                     )}
                   </button>
                 );
@@ -431,7 +429,25 @@ export default function MessagesPage() {
               )}
 
               {/* Messenger-style alignment: other on LEFT, mine on RIGHT */}
-              <div className="flex-1 overflow-y-auto space-y-2.5 max-h-[380px] pr-1 flex flex-col">
+              <div
+                ref={listRef}
+                onScroll={(e) => {
+                  const { scrollTop } = e.currentTarget;
+                  // Only when scrolling up. An opened conversation starts at the top and scrolls down by itself.
+                  if (scrollTop < scrollTopRef.current && scrollTop < LOAD_OLDER_WITHIN_PX) showOlder();
+                  scrollTopRef.current = scrollTop;
+                }}
+                className="flex-1 overflow-y-auto space-y-2.5 max-h-[380px] pr-1 flex flex-col"
+              >
+                {hasOlder && (
+                  <button
+                    onClick={showOlder}
+                    disabled={loadingOlder}
+                    className="self-center rounded-full px-3 py-1 text-xs font-bold text-primary hover:bg-purple-50"
+                  >
+                    {loadingOlder ? "Đang tải..." : "Xem tin cũ hơn"}
+                  </button>
+                )}
                 {messages.map((m) => {
                   const isAi = m.senderType === "AI";
                   const isMine = !isAi && Boolean(myUserId && m.senderId === myUserId);
@@ -472,12 +488,20 @@ export default function MessagesPage() {
                         >
                           {m.content}
                         </div>
+                        {m.status === "failed" && (
+                          <button
+                            onClick={() => resend(m).catch(reportSendError)}
+                            className="mt-0.5 px-1 text-2xs font-bold text-red-500 hover:underline"
+                          >
+                            Chưa gửi được · Gửi lại
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
                 })}
 
-                {aiThinking && (
+                {assistantThinking && (
                   <div className="self-start rounded-2xl rounded-bl-sm bg-purple-50 border border-purple-200 px-3.5 py-2.5 inline-flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "0ms" }} />
                     <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "150ms" }} />

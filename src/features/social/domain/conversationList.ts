@@ -1,15 +1,11 @@
-export interface ListedMessage {
-  senderId: string | null;
-  createdAt: Date;
-}
-
 export interface ListedConversation {
   id: string;
   type: "DIRECT" | "GROUP";
   updatedAt: Date;
-  members: { userId: string; lastReadAt: Date | null }[];
-  /** Only the newest message, or empty when nothing was sent yet. */
-  messages: ListedMessage[];
+  /** Number of the newest message. */
+  lastSeq: number;
+  members: { userId: string; lastReadSeq: number }[];
+  lastMessage: { createdAt: Date } | null;
 }
 
 /** Keep one direct conversation per peer, the first in the given order. Group conversations are all kept. */
@@ -24,20 +20,15 @@ export function uniqueDirectConversations<C extends ListedConversation>(conversa
   });
 }
 
-/** The newest message came from someone else and arrived after the user last opened the conversation. */
-export function isUnread(newest: ListedMessage | undefined, lastReadAt: Date | null | undefined, userId: string): boolean {
-  if (!newest || newest.senderId === userId) return false;
-  return !lastReadAt || newest.createdAt > lastReadAt;
-}
-
-export function hasUnreadMessage(conversation: ListedConversation, userId: string): boolean {
-  const lastReadAt = conversation.members.find((member) => member.userId === userId)?.lastReadAt;
-  return isUnread(conversation.messages[0], lastReadAt, userId);
+/** How many messages arrived after the last one the user read. Their own messages count as read. */
+export function unreadCount(conversation: ListedConversation, userId: string): number {
+  const member = conversation.members.find((entry) => entry.userId === userId);
+  return member ? Math.max(conversation.lastSeq - member.lastReadSeq, 0) : 0;
 }
 
 /** Newest activity first: the last message, or the conversation's own update time when it has none. */
 export function byLatestActivity(a: ListedConversation, b: ListedConversation): number {
   const activityOf = (conversation: ListedConversation) =>
-    (conversation.messages[0]?.createdAt ?? conversation.updatedAt).getTime();
+    (conversation.lastMessage?.createdAt ?? conversation.updatedAt).getTime();
   return activityOf(b) - activityOf(a);
 }

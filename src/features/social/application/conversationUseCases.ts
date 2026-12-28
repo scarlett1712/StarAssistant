@@ -1,16 +1,24 @@
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
-import { badRequest, notFound } from "@/shared/application/errors";
+import { HttpError, badRequest, notFound } from "@/shared/application/errors";
 import { ROUTES } from "@/shared/config/routes";
+import { USER_EVENTS } from "@/shared/config/userEvents";
 import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
-import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
+import { checkSharedRateLimit } from "@/shared/infrastructure/sharedRateLimiter";
+import { sendUserEvent } from "@/shared/infrastructure/userEvents";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
-import { CONVERSATION_EVENTS, conversationChannel } from "../domain/conversationChannel";
-import { byLatestActivity, hasUnreadMessage, isUnread, uniqueDirectConversations } from "../domain/conversationList";
-import { conversationRepository } from "../infrastructure/conversationRepository";
+import { conversationChannel } from "../domain/conversationChannel";
+import { byLatestActivity, uniqueDirectConversations, unreadCount } from "../domain/conversationList";
+import { conversationRepository, type NewMessage } from "../infrastructure/conversationRepository";
 import { generateGroupChatReply } from "./groupChatAssistant";
-import type { CreateConversationInput, SendMessageInput } from "./socialSchemas";
+import type { CreateConversationInput, MessageRangeInput, SendMessageInput } from "./socialSchemas";
 
-const MESSAGE_PAGE_SIZE = 150;
+/** Far above what a person types. Counted per conversation. */
+const MAX_MESSAGES_PER_MINUTE = 30;
+const ASSISTANT_LIMITS = [
+  { name: "min", maxRequests: 6, windowMs: 60_000 },
+  { name: "day", maxRequests: 100, windowMs: 24 * 60 * 60_000 },
+];
+const ASSISTANT_LIMIT_REPLY = "Bé Sao trả lời nhiều quá nên cần nghỉ một chút, lát nữa hỏi lại nha! ✨";
 const DEFAULT_GROUP_TITLE = "Nhóm bạn mới";
 /** A group needs at least this many people besides its creator. */
 const MIN_GROUP_PEERS = 2;
@@ -31,12 +39,10 @@ export async function listConversations(userId: string) {
   const conversations = await conversationRepository.findUserConversations(userId);
   return uniqueDirectConversations(conversations, userId)
     .sort(byLatestActivity)
-    .map((conversation) => ({
-      ...conversation,
-      lastMessage: conversation.messages[0] ?? null,
-      hasUnread: hasUnreadMessage(conversation, userId),
-      messages: undefined,
-    }));
+    .map((conversation) => {
+      const unread = unreadCount(conversation, userId);
+      return { ...conversation, unreadCount: unread, hasUnread: unread > 0 };
+    });
 }
 
 /** Open the direct conversation with a friend, creating it if needed, or create a group of friends. */
@@ -62,71 +68,106 @@ export async function createConversation(userId: string, input: CreateConversati
 
 // ---------- Messages ----------
 
-/** Messages of a conversation the user belongs to. Reading them marks the conversation as read. */
-export async function readMessages(conversationId: string, userId: string) {
+/** Part of a conversation the user belongs to. Loading its newest messages marks them as read. */
+export async function readMessages(conversationId: string, userId: string, { after, before, limit }: MessageRangeInput) {
   // Loaded together to save a round trip. An outsider still gets 404, because the messages are then discarded.
   const [member, messages] = await Promise.all([
     requireConversationMember(conversationId, userId),
-    conversationRepository.listConversationMessages(conversationId, MESSAGE_PAGE_SIZE),
+    conversationRepository.listConversationMessages(conversationId, { after, before, take: limit }),
   ]);
-  // An open chat reloads often, and usually there is nothing new to record.
-  if (isUnread(messages.at(-1), member.lastReadAt, userId)) {
-    await conversationRepository.markConversationRead(member.id);
+  const newest = messages.at(-1)?.seq ?? 0;
+  if (newest > member.lastReadSeq) {
+    finishInBackground(conversationRepository.markRead(conversationId, userId, newest));
   }
   return messages;
 }
 
-/**
- * Save a message, tell the other members, and let the assistant answer when it is asked or mentioned (@star).
- * The caller must have checked membership with requireConversationMember.
- */
-export async function sendMessage(conversationId: string, userId: string, input: SendMessageInput) {
-  const message = await conversationRepository.createMessage({
-    conversationId,
-    senderId: userId,
-    senderType: "USER",
-    content: input.content,
-    replyToPhotoId: input.replyToPhotoId ?? null,
-  });
-  broadcastMessage(conversationId, message);
-
-  const senderName = message.sender?.name || message.sender?.username || "Bạn bè";
-  finishInBackground(notifyOtherMembers(conversationId, userId, senderName, input.content));
-
-  const mentionsAssistant = input.askAi === true || ASSISTANT_MENTION.test(input.content);
-  const [aiMessage] = await Promise.all([
-    mentionsAssistant ? postAssistantReply(conversationId) : null,
-    conversationRepository.touchConversation(conversationId),
-  ]);
-  return { message, aiMessage };
+/** Record reading of messages that arrived live, without loading anything. Has no effect for outsiders. */
+export async function markRead(conversationId: string, userId: string, seq: number) {
+  await conversationRepository.markRead(conversationId, userId, seq);
+  return { ok: true };
 }
 
-async function postAssistantReply(conversationId: string) {
-  const content = await generateGroupChatReply(conversationId);
-  const message = await conversationRepository.createMessage({
+/**
+ * Save a member's message. Delivery to the other members happens after the response, and so does the assistant's answer
+ * when it is asked or mentioned (@star): it arrives like any other message.
+ */
+export async function sendMessage(conversationId: string, userId: string, input: SendMessageInput) {
+  const saved = await saveMessage({
     conversationId,
-    senderId: null,
-    senderType: "AI",
-    content,
+    senderId: userId,
+    content: input.content,
+    replyToPhotoId: input.replyToPhotoId ?? null,
+    clientId: input.clientId ?? null,
   });
-  broadcastMessage(conversationId, message);
+  if (saved.status === "notMember") throw notFound("common.notFound");
+  if (saved.status === "limited") throw new HttpError(429, "common.tooManyRequests");
+
+  const { message, memberIds } = saved;
+  // A repeat of a message that was already saved has been delivered and answered before.
+  if (saved.isNew) {
+    finishInBackground(deliverMessage(message, memberIds));
+    finishInBackground(pushToOtherMembers(message, memberIds));
+    if (input.askAi === true || ASSISTANT_MENTION.test(input.content)) {
+      const reply = postAssistantReply(conversationId, userId, memberIds);
+      // Clients from before clientId existed, such as the mobile app, read the answer from this response.
+      if (input.clientId === undefined) return { message, aiMessage: await reply };
+      finishInBackground(reply);
+    }
+  }
+  return { message, aiMessage: null };
+}
+
+async function saveMessage(message: NewMessage) {
+  try {
+    return await conversationRepository.saveMessage(message, MAX_MESSAGES_PER_MINUTE);
+  } catch (error) {
+    if (message.clientId === null) throw error;
+    // Two copies of the same request ran at once and the other one won. This time its message is found.
+    return conversationRepository.saveMessage(message, MAX_MESSAGES_PER_MINUTE);
+  }
+}
+
+async function postAssistantReply(conversationId: string, userId: string, memberIds: string[]) {
+  const content = (await mayAskAssistant(userId)) ? await generateGroupChatReply(conversationId) : ASSISTANT_LIMIT_REPLY;
+  const message = await conversationRepository.createAssistantMessage(conversationId, content);
+  finishInBackground(deliverMessage(message, memberIds));
   return message;
 }
 
-function broadcastMessage(conversationId: string, message: object) {
-  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), CONVERSATION_EVENTS.newMessage, { message }));
+/** Every answer costs a model call, so one person can ask only so often, across all their conversations. */
+async function mayAskAssistant(userId: string): Promise<boolean> {
+  const results = await Promise.all(
+    ASSISTANT_LIMITS.map(({ name, ...limit }) => checkSharedRateLimit(`star-chat-${name}:${userId}`, limit)),
+  );
+  return results.every((result) => result.success);
 }
 
-async function notifyOtherMembers(conversationId: string, senderId: string, senderName: string, content: string) {
-  const members = await conversationRepository.listConversationMembers(conversationId);
+type DeliveredMessage = Omit<Awaited<ReturnType<typeof conversationRepository.createAssistantMessage>>, "senderType"> & {
+  senderType: "USER" | "AI";
+};
+
+/** Send a message to every member's own channel, including the sender's, for their other devices. */
+function deliverMessage(message: DeliveredMessage, memberIds: string[]) {
+  // Leave out the 22 KB picture. Every member already has it with the list of members.
+  const { id, name, username } = message.sender ?? {};
+  const payload = { message: { ...message, sender: id ? { id, name, username } : null } };
+  return sendUserEvent(memberIds, USER_EVENTS.newMessage, payload, [
+    // The website no longer listens to this shared channel. It remains for the mobile app.
+    { topic: conversationChannel(message.conversationId), event: USER_EVENTS.newMessage, payload: { message } },
+  ]);
+}
+
+async function pushToOtherMembers(message: DeliveredMessage, memberIds: string[]) {
+  const { content, conversationId, sender } = message;
   const body = content.length > PUSH_PREVIEW_LENGTH ? `${content.slice(0, PUSH_PREVIEW_LENGTH)}…` : content;
   // One member's failed push must not stop the others.
   await Promise.allSettled(
-    members
-      .filter((member) => member.userId !== senderId)
-      .map((member) =>
-        sendPushToUser(member.userId, {
-          title: `Tin nhắn từ ${senderName}`,
+    memberIds
+      .filter((id) => id !== message.senderId)
+      .map((id) =>
+        sendPushToUser(id, {
+          title: `Tin nhắn từ ${sender?.name || sender?.username || "Bạn bè"}`,
           body,
           tag: `msg-${conversationId}`,
           data: { url: ROUTES.messages },

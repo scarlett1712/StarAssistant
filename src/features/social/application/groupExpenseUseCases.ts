@@ -1,8 +1,9 @@
 import { badRequest, notFound } from "@/shared/application/errors";
+import { USER_EVENTS } from "@/shared/config/userEvents";
 import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
-import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
+import { sendUserEvent } from "@/shared/infrastructure/userEvents";
 import { calculateSettlements, splitEqual } from "../domain/billSplit";
-import { CONVERSATION_EVENTS, conversationChannel } from "../domain/conversationChannel";
+import { conversationChannel } from "../domain/conversationChannel";
 import { conversationRepository } from "../infrastructure/conversationRepository";
 import { groupExpenseRepository } from "../infrastructure/groupExpenseRepository";
 import type { CreateGroupExpenseInput, SettleShareInput } from "./socialSchemas";
@@ -32,7 +33,7 @@ export async function createGroupExpense(conversationId: string, userId: string,
     note: input.note ?? null,
     shares,
   });
-  broadcastExpenseUpdate(conversationId, { expenseId: expense.id });
+  finishInBackground(announceExpenseUpdate(conversationId, { expenseId: expense.id }));
   return expense;
 }
 
@@ -42,7 +43,7 @@ export async function settleShare(conversationId: string, input: SettleShareInpu
   if (!share) throw notFound("common.notFound");
 
   const updated = await groupExpenseRepository.updateGroupExpenseShare(share.id, input.settled);
-  broadcastExpenseUpdate(conversationId, { shareId: updated.id });
+  finishInBackground(announceExpenseUpdate(conversationId, { shareId: updated.id }));
   return updated;
 }
 
@@ -58,6 +59,9 @@ function splitExpense(input: CreateGroupExpenseInput, memberIds: ReadonlySet<str
   return splitEqual(input.amount, participants);
 }
 
-function broadcastExpenseUpdate(conversationId: string, payload: { expenseId: string } | { shareId: string }) {
-  finishInBackground(broadcastSupabaseEvent(conversationChannel(conversationId), CONVERSATION_EVENTS.expenseUpdated, payload));
+async function announceExpenseUpdate(conversationId: string, change: { expenseId: string } | { shareId: string }) {
+  const members = await conversationRepository.listConversationMembers(conversationId);
+  await sendUserEvent(members.map((member) => member.userId), USER_EVENTS.expenseUpdated, { conversationId }, [
+    { topic: conversationChannel(conversationId), event: USER_EVENTS.expenseUpdated, payload: change },
+  ]);
 }

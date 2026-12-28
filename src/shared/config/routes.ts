@@ -57,6 +57,7 @@ export const API_ROUTES = {
   calendarShare: "/api/calendar/share",
   calendarInvites: "/api/calendar/invites",
   conversations: "/api/conversations",
+  realtime: "/api/realtime",
   tasks: "/api/tasks",
   tags: "/api/tags",
   meals: {

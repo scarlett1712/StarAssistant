@@ -3,22 +3,33 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/shared/presentation/requireUser", () => ({ requireUserId: vi.fn(async () => ({ userId: "me", response: null })) }));
 vi.mock("@/shared/infrastructure/webpush", () => ({ sendPushToUser: vi.fn(async () => ({})) }));
-vi.mock("@/shared/infrastructure/supabaseRealtime", () => ({ broadcastSupabaseEvent: vi.fn(async () => undefined) }));
+vi.mock("@/shared/infrastructure/supabaseRealtime", () => ({
+  broadcastSupabaseEvents: vi.fn(async () => undefined),
+  isRealtimeConfigured: vi.fn(() => true),
+}));
+vi.mock("@/shared/infrastructure/sharedRateLimiter", () => ({ checkSharedRateLimit: vi.fn(async () => ({ success: true })) }));
 vi.mock("@/shared/infrastructure/llmGateway", () => ({ postChatCompletion: vi.fn() }));
 vi.mock("@/features/friends/application/friendUseCases", () => ({ getAcceptedFriendIds: vi.fn(async () => ["b", "c"]), countIncomingRequests: vi.fn(async () => 0) }));
 vi.mock("../../infrastructure/conversationRepository", () => ({
   conversationRepository: {
     findUserConversations: vi.fn(async () => []),
-    findConversationReadStates: vi.fn(async () => []),
+    countUnreadConversations: vi.fn(async () => 0),
     findDirectConversation: vi.fn(async () => null),
     createConversation: vi.fn(async (data: object) => ({ id: "conv", ...data })),
-    findConversationMember: vi.fn(async () => ({ id: "membership" })),
+    findConversationMember: vi.fn(async () => ({ id: "membership", lastReadSeq: 1 })),
     listConversationMembers: vi.fn(async () => [{ userId: "me" }, { userId: "b" }, { userId: "c" }]),
-    listConversationMessages: vi.fn(async () => [{ id: "m1" }]),
+    listConversationMessages: vi.fn(async () => [{ id: "m1", seq: 1 }]),
     listRecentConversationMessages: vi.fn(async () => []),
-    markConversationRead: vi.fn(),
-    createMessage: vi.fn(async (data: object) => ({ id: "msg", ...data, sender: { name: "Mai", username: null } })),
-    touchConversation: vi.fn(),
+    markRead: vi.fn(async () => undefined),
+    saveMessage: vi.fn(async (data: object) => ({
+      status: "saved",
+      isNew: true,
+      memberIds: ["me", "b", "c"],
+      message: { id: "msg", seq: 2, senderType: "USER", ...data, sender: { id: "me", name: "Mai", username: null, image: "data:image/jpeg;base64,/9j/" } },
+    })),
+    createAssistantMessage: vi.fn(async (conversationId: string, content: string) => ({
+      id: "ai", seq: 3, conversationId, senderId: null, senderType: "AI", content, sender: null,
+    })),
   },
 }));
 vi.mock("../../infrastructure/groupExpenseRepository", () => ({
@@ -57,16 +68,19 @@ vi.mock("../../infrastructure/userSummaryRepository", () => ({
 
 import { countIncomingRequests } from "@/features/friends/application/friendUseCases";
 import { postChatCompletion } from "@/shared/infrastructure/llmGateway";
-import { broadcastSupabaseEvent } from "@/shared/infrastructure/supabaseRealtime";
+import { checkSharedRateLimit } from "@/shared/infrastructure/sharedRateLimiter";
+import { broadcastSupabaseEvents } from "@/shared/infrastructure/supabaseRealtime";
+import { userTopic } from "@/shared/infrastructure/userEvents";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { conversationRepository } from "../../infrastructure/conversationRepository";
 import { groupExpenseRepository } from "../../infrastructure/groupExpenseRepository";
 import { sharedCalendarRepository } from "../../infrastructure/sharedCalendarRepository";
 import { sharedDiaryRepository } from "../../infrastructure/sharedDiaryRepository";
-import { getConversations, getMessages, postConversation, postMessage } from "./conversationController";
+import { getConversations, getMessages, postConversation, postMessage, postRead } from "./conversationController";
 import { GET as getProfile } from "./friendProfileController";
 import * as expenses from "./groupExpenseController";
 import { getFriendsCalendar, getInvites, patchInvite, postInvites, putShareRule } from "./sharedCalendarController";
+import { GET as getTopic } from "./realtimeController";
 import { GET as getBadge } from "./socialBadgeController";
 import { getFeed, patchPhotoShare } from "./sharedDiaryController";
 
@@ -92,16 +106,9 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("social badge", () => {
   it("cộng lời mời kết bạn, lời mời lịch và cuộc trò chuyện chưa đọc", async () => {
-    const direct = (id: string, senderId: string) => ({
-      id, type: "DIRECT", updatedAt: at(1), members: [{ userId: "me", lastReadAt: at(1) }, { userId: "b", lastReadAt: null }], messages: [{ senderId, createdAt: at(2) }],
-    });
     vi.mocked(countIncomingRequests).mockResolvedValueOnce(2);
     vi.mocked(sharedCalendarRepository.countPendingEventInvites).mockResolvedValueOnce(3);
-    vi.mocked(conversationRepository.findConversationReadStates).mockResolvedValueOnce([
-      direct("1", "b"),
-      direct("trùng người", "b"),
-      { ...direct("nhóm đã đọc", "me"), type: "GROUP" },
-    ] as never);
+    vi.mocked(conversationRepository.countUnreadConversations).mockResolvedValueOnce(1);
     expect((await send(getBadge, "friends/badge")).data).toEqual({ count: 6 });
   });
 });
@@ -109,16 +116,15 @@ describe("social badge", () => {
 describe("conversations", () => {
   it("trả tin cuối và trạng thái chưa đọc", async () => {
     vi.mocked(conversationRepository.findUserConversations).mockResolvedValueOnce([
-      { id: "1", type: "GROUP", updatedAt: at(1), members: [{ userId: "me", lastReadAt: null }], messages: [{ id: "m", senderId: "b", createdAt: at(2) }] },
+      { id: "1", type: "GROUP", updatedAt: at(1), lastSeq: 7, members: [{ userId: "me", lastReadSeq: 5 }], lastMessage: { id: "m", createdAt: at(2) } },
     ] as never);
     const { data } = await send(getConversations, "conversations");
-    expect(data[0]).toMatchObject({ id: "1", hasUnread: true, lastMessage: { id: "m" } });
-    expect(data[0]).not.toHaveProperty("messages");
+    expect(data[0]).toMatchObject({ id: "1", unreadCount: 2, hasUnread: true, lastMessage: { id: "m" } });
   });
 
   it("thay ảnh đại diện nhúng bằng địa chỉ ảnh", async () => {
     vi.mocked(conversationRepository.findUserConversations).mockResolvedValueOnce([
-      { id: "1", type: "GROUP", updatedAt: at(1), members: [{ userId: "b", lastReadAt: null, user: { id: "b", image: "data:image/jpeg;base64,/9j/" } }], messages: [] },
+      { id: "1", type: "GROUP", updatedAt: at(1), lastSeq: 0, members: [{ userId: "b", lastReadSeq: 0, user: { id: "b", image: "data:image/jpeg;base64,/9j/" } }], lastMessage: null },
     ] as never);
     const { data } = await send(getConversations, "conversations");
     expect(data[0].members[0].user.image).toMatch(/^\/api\/users\/b\/avatar\?v=/);
@@ -141,33 +147,77 @@ describe("conversations", () => {
     vi.mocked(conversationRepository.findConversationMember).mockResolvedValue(null);
     expect((await send(getMessages, "conversations/c1/messages")).status).toBe(404);
     expect((await send(postMessage, "conversations/c1/messages", {})).status).toBe(404);
+    vi.mocked(conversationRepository.saveMessage).mockResolvedValueOnce({ status: "notMember" });
+    expect((await send(postMessage, "conversations/c1/messages", { content: "hi" })).status).toBe(404);
     expect((await send(expenses.POST, "conversations/c1/expenses", {})).status).toBe(404);
-    vi.mocked(conversationRepository.findConversationMember).mockResolvedValue({ id: "membership" } as never);
+    vi.mocked(conversationRepository.findConversationMember).mockResolvedValue({ id: "membership", lastReadSeq: 1 } as never);
+    expect((await send(postMessage, "conversations/c1/messages", {})).status).toBe(400);
   });
 
-  it("đọc tin nhắn thì đánh dấu đã đọc", async () => {
-    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([{ id: "m1", senderId: "b", createdAt: at(2) }] as never);
-    expect((await send(getMessages, "conversations/c1/messages")).data).toMatchObject([{ id: "m1" }]);
-    expect(conversationRepository.markConversationRead).toHaveBeenCalledWith("membership");
+  it("đọc tin nhắn thì đánh dấu đã đọc tới tin mới nhất, và không ghi khi không có gì mới", async () => {
+    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([{ seq: 4 }, { seq: 5 }] as never);
+    expect((await send(getMessages, "conversations/c1/messages")).data).toHaveLength(2);
+    expect(conversationRepository.markRead).toHaveBeenCalledExactlyOnceWith("c1", "me", 5);
+    await send(getMessages, "conversations/c1/messages");
+    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([]);
+    await send(getMessages, "conversations/c1/messages?after=1");
+    expect(conversationRepository.markRead).toHaveBeenCalledTimes(1);
   });
 
-  it("không ghi lại khi không có gì mới để đọc", async () => {
-    vi.mocked(conversationRepository.findConversationMember).mockResolvedValueOnce({ id: "membership", lastReadAt: at(3) } as never);
-    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([{ id: "m1", senderId: "b", createdAt: at(2) }] as never);
-    await send(getMessages, "conversations/c1/messages");
-    vi.mocked(conversationRepository.listConversationMessages).mockResolvedValueOnce([{ id: "m2", senderId: "me", createdAt: at(2) }] as never);
-    await send(getMessages, "conversations/c1/messages");
-    expect(conversationRepository.markConversationRead).not.toHaveBeenCalled();
+  it("chỉ tải phần được yêu cầu, và từ chối tham số sai", async () => {
+    await send(getMessages, "conversations/c1/messages?after=12");
+    expect(conversationRepository.listConversationMessages).toHaveBeenLastCalledWith("c1", { after: 12, take: 150 });
+    await send(getMessages, "conversations/c1/messages?before=9&limit=50");
+    expect(conversationRepository.listConversationMessages).toHaveBeenLastCalledWith("c1", { before: 9, take: 50 });
+    expect((await send(getMessages, "conversations/c1/messages?after=x")).status).toBe(400);
+    expect((await send(getMessages, "conversations/c1/messages?limit=9999")).status).toBe(400);
   });
+
+  it("ghi nhận đã đọc tin đến qua kênh trực tiếp", async () => {
+    expect((await send(postRead, "conversations/c1/read", { seq: 8 })).status).toBe(200);
+    expect(conversationRepository.markRead).toHaveBeenCalledWith("c1", "me", 8);
+    expect((await send(postRead, "conversations/c1/read", {})).status).toBe(400);
+  });
+
+  const path = "conversations/c1/messages";
 
   it("trả lời người gửi mà không chờ Supabase", async () => {
-    vi.mocked(broadcastSupabaseEvent).mockReturnValueOnce(new Promise(() => undefined));
-    expect((await send(postMessage, "conversations/c1/messages", { content: "hi" })).data.message.content).toBe("hi");
-    expect(conversationRepository.touchConversation).toHaveBeenCalledWith("c1");
+    vi.mocked(broadcastSupabaseEvents).mockReturnValueOnce(new Promise(() => undefined));
+    expect((await send(postMessage, path, { content: "hi" })).data.message.content).toBe("hi");
+  });
+
+  it("đẩy nội dung tin tới kênh riêng của từng thành viên, không kèm ảnh đại diện", async () => {
+    await send(postMessage, path, { content: "hi" });
+    const events = vi.mocked(broadcastSupabaseEvents).mock.calls[0][0];
+    expect(events.map(({ topic }) => topic)).toEqual([...["me", "b", "c"].map((id) => userTopic(id).topic), "conversation:c1"]);
+    expect(events[1].payload).toMatchObject({ message: { content: "hi", seq: 2, sender: { id: "me", name: "Mai" } } });
+    expect(JSON.stringify(events[1])).not.toContain("base64");
+  });
+
+  it("gửi lại cùng một tin thì không báo và không hỏi AI lần nữa", async () => {
+    vi.mocked(conversationRepository.saveMessage).mockResolvedValueOnce({
+      status: "saved", isNew: false, memberIds: ["me", "b"], message: { id: "msg", content: "@star hi" },
+    } as never);
+    expect((await send(postMessage, path, { content: "@star hi", clientId: "x" })).data.message.id).toBe("msg");
+    expect(broadcastSupabaseEvents).not.toHaveBeenCalled();
+    expect(sendPushToUser).not.toHaveBeenCalled();
+    expect(conversationRepository.createAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  it("hai yêu cầu trùng chạy cùng lúc thì yêu cầu thua nhận lại tin đã lưu", async () => {
+    vi.mocked(conversationRepository.saveMessage).mockRejectedValueOnce(new Error("unique"));
+    expect((await send(postMessage, path, { content: "hi", clientId: "x" })).status).toBe(200);
+    expect(conversationRepository.saveMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("báo 429 khi gửi quá nhanh", async () => {
+    vi.mocked(conversationRepository.saveMessage).mockResolvedValueOnce({ status: "limited" });
+    expect((await send(postMessage, path, { content: "hi" })).status).toBe(429);
+    expect(broadcastSupabaseEvents).not.toHaveBeenCalled();
   });
 
   it("gửi tin báo cho thành viên khác và không gọi AI khi không được nhắc", async () => {
-    const { data } = await send(postMessage, "conversations/c1/messages", { content: "x".repeat(90) });
+    const { data } = await send(postMessage, path, { content: "x".repeat(90) });
     expect(data).toMatchObject({ message: { senderId: "me" }, aiMessage: null });
     await vi.waitFor(() => expect(vi.mocked(sendPushToUser).mock.calls.map(([id]) => id)).toEqual(["b", "c"]));
     expect(vi.mocked(sendPushToUser).mock.calls[0][1]).toMatchObject({ title: "Tin nhắn từ Mai", body: `${"x".repeat(80)}…` });
@@ -180,7 +230,7 @@ describe("conversations", () => {
     ] as never);
     vi.mocked(groupExpenseRepository.listGroupExpenses).mockResolvedValueOnce([{ title: "Ăn", amount: 1000, paidBy: { name: null } }] as never);
     vi.mocked(postChatCompletion).mockResolvedValueOnce(Response.json({ choices: [{ message: { content: " Chào " } }] }));
-    const ask = () => send(postMessage, "conversations/c1/messages", { content: "@Star ơi" });
+    const ask = () => send(postMessage, path, { content: "@Star ơi" });
     expect((await ask()).data.aiMessage).toMatchObject({ senderType: "AI", senderId: null, content: "Chào" });
     const { payload } = vi.mocked(postChatCompletion).mock.calls[0][0];
     const prompt = (payload.messages as { content: string }[])[1].content;
@@ -191,6 +241,26 @@ describe("conversations", () => {
     expect((await ask()).data.aiMessage.content).toContain("đang bận");
     vi.mocked(postChatCompletion).mockResolvedValueOnce(new Response("", { status: 500 }));
     expect((await ask()).data.aiMessage.content).toContain("đang bận");
+  });
+
+  it("không bắt người gửi chờ AI, và câu trả lời đến như một tin nhắn", async () => {
+    let answer = (_: Response) => undefined as void;
+    vi.mocked(postChatCompletion).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    expect((await send(postMessage, path, { content: "@Star ơi", clientId: "x" })).data.aiMessage).toBeNull();
+    expect(broadcastSupabaseEvents).toHaveBeenCalledTimes(1);
+    answer(Response.json({ choices: [{ message: { content: "Chào" } }] }));
+    await vi.waitFor(() => expect(broadcastSupabaseEvents).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(broadcastSupabaseEvents).mock.calls[1][0][0].payload).toMatchObject({ message: { id: "ai", content: "Chào" } });
+  });
+
+  it("không gọi AI khi đã hỏi quá nhiều", async () => {
+    vi.mocked(checkSharedRateLimit).mockResolvedValueOnce({ success: false } as never);
+    expect((await send(postMessage, path, { content: "@star" })).data.aiMessage.content).toContain("nghỉ một chút");
+    expect(postChatCompletion).not.toHaveBeenCalled();
+  });
+
+  it("mỗi người chỉ nhận tên kênh của chính mình", async () => {
+    expect((await send(getTopic, "realtime")).data.topic).toBe(userTopic("me").topic);
   });
 });
 

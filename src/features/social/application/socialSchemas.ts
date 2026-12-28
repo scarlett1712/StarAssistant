@@ -15,8 +15,21 @@ export const sendMessageSchema = z.object({
   content: z.string().trim().min(1).max(2000),
   replyToPhotoId: id.optional().nullable(),
   askAi: z.boolean().optional(),
+  /** Chosen by the device. Sending the same one again returns the saved message instead of adding another. */
+  clientId: z.string().min(1).max(64).optional(),
 });
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
+
+const seq = z.coerce.number().int().min(0).max(2_147_483_647);
+
+export const messageRangeSchema = z.object({
+  after: seq.optional(),
+  before: seq.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(150),
+});
+export type MessageRangeInput = z.infer<typeof messageRangeSchema>;
+
+export const markReadSchema = z.object({ seq });
 
 // ---------- Group expenses ----------
 

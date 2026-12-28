@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byLatestActivity, hasUnreadMessage, uniqueDirectConversations, type ListedConversation } from "./conversationList";
+import { byLatestActivity, uniqueDirectConversations, unreadCount, type ListedConversation } from "./conversationList";
 import { visibleMeal, visibleTransaction, type PhotoWithHiddenFields } from "./photoPrivacy";
 import { effectiveShareLevel, toSharedEvents, type ShareableEvent } from "./sharedEvent";
 
@@ -53,7 +53,7 @@ describe("sharedEvent", () => {
 
 describe("conversationList", () => {
   const conversation = (id: string, over: Partial<ListedConversation> = {}): ListedConversation => ({
-    id, type: "DIRECT", updatedAt: day(1), members: [{ userId: "me", lastReadAt: day(3) }, { userId: "bạn", lastReadAt: null }], messages: [], ...over,
+    id, type: "DIRECT", updatedAt: day(1), lastSeq: 0, members: [{ userId: "me", lastReadSeq: 3 }, { userId: "bạn", lastReadSeq: 0 }], lastMessage: null, ...over,
   });
 
   it("chỉ giữ một cuộc trò chuyện riêng cho mỗi người, giữ mọi nhóm", () => {
@@ -61,16 +61,15 @@ describe("conversationList", () => {
     expect(uniqueDirectConversations(list, "me").map((c) => c.id)).toEqual(["1", "3", "4"]);
   });
 
-  it("chưa đọc khi tin cuối của người khác đến sau lần đọc gần nhất", () => {
-    const withLast = (senderId: string, at: number) => conversation("1", { messages: [{ senderId, createdAt: day(at) }] });
-    expect(hasUnreadMessage(withLast("bạn", 4), "me")).toBe(true);
-    expect(hasUnreadMessage(withLast("bạn", 2), "me")).toBe(false);
-    expect(hasUnreadMessage(withLast("me", 4), "me")).toBe(false);
-    expect(hasUnreadMessage(conversation("1"), "me")).toBe(false);
+  it("đếm tin chưa đọc bằng số thứ tự", () => {
+    expect(unreadCount(conversation("1", { lastSeq: 5 }), "me")).toBe(2);
+    expect(unreadCount(conversation("1", { lastSeq: 3 }), "me")).toBe(0);
+    expect(unreadCount(conversation("1"), "me")).toBe(0);
+    expect(unreadCount(conversation("1", { lastSeq: 5 }), "người ngoài")).toBe(0);
   });
 
   it("xếp hoạt động mới nhất lên đầu", () => {
-    const list = [conversation("cũ"), conversation("mới", { messages: [{ senderId: "me", createdAt: day(9) }] }), conversation("giữa", { updatedAt: day(5) })];
+    const list = [conversation("cũ"), conversation("mới", { lastMessage: { createdAt: day(9) } }), conversation("giữa", { updatedAt: day(5) })];
     expect(list.sort(byLatestActivity).map((c) => c.id)).toEqual(["mới", "giữa", "cũ"]);
   });
 });

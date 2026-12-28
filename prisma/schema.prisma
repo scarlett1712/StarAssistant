@@ -580,6 +580,8 @@ model Conversation {
   createdBy String
   createdAt DateTime             @default(now())
   updatedAt DateTime             @updatedAt
+  /// Number of the newest message. Maintained by the trigger that numbers messages.
+  lastSeq   Int                  @default(0)
   members   ConversationMember[]
   messages  Message[]
   expenses  GroupExpense[]
@@ -593,6 +595,8 @@ model ConversationMember {
   userId         String
   role           MemberRole   @default(MEMBER)
   lastReadAt     DateTime?
+  /// Number of the newest message the member has read. Unread messages = Conversation.lastSeq - lastReadSeq.
+  lastReadSeq    Int          @default(0)
   joinedAt       DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -608,11 +612,17 @@ model Message {
   senderType     SenderType   @default(USER)
   content        String
   replyToPhotoId String?
+  /// Position in the conversation: 1, 2, 3... without gaps. A database trigger assigns it, so never set it here.
+  seq            Int          @default(0)
+  /// Chosen by the sender's device, so sending again after a network failure does not create a second message.
+  clientId       String?
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
   replyToPhoto   DiaryPhoto?  @relation(fields: [replyToPhotoId], references: [id], onDelete: SetNull)
 
+  @@unique([conversationId, seq])
+  @@unique([conversationId, senderId, clientId])
   @@index([conversationId, createdAt])
   @@index([replyToPhotoId])
 }

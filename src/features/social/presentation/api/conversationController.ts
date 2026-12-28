@@ -2,11 +2,12 @@ import { readJson, withUser } from "@/shared/presentation/http";
 import {
   createConversation,
   listConversations,
+  markRead,
   readMessages,
   requireConversationMember,
   sendMessage,
 } from "../../application/conversationUseCases";
-import { createConversationSchema, sendMessageSchema } from "../../application/socialSchemas";
+import { createConversationSchema, markReadSchema, messageRangeSchema, sendMessageSchema } from "../../application/socialSchemas";
 import { pathParamAfter } from "./requestParams";
 
 export const getConversations = withUser((_req, userId) => listConversations(userId), { avatarUrls: true });
@@ -17,13 +18,24 @@ export const postConversation = withUser(
 );
 
 export const getMessages = withUser(
-  (req, userId) => readMessages(pathParamAfter(req.url, "conversations"), userId),
+  (req, userId) => {
+    const range = messageRangeSchema.parse(Object.fromEntries(new URL(req.url).searchParams));
+    return readMessages(pathParamAfter(req.url, "conversations"), userId, range);
+  },
   { avatarUrls: true },
 );
 
 export const postMessage = withUser(async (req, userId) => {
   const conversationId = pathParamAfter(req.url, "conversations");
-  // Before reading the body, so an outsider always gets 404.
-  await requireConversationMember(conversationId, userId);
-  return sendMessage(conversationId, userId, sendMessageSchema.parse(await readJson(req)));
+  const input = sendMessageSchema.safeParse(await readJson(req).catch(() => undefined));
+  if (!input.success) {
+    // Saving checks membership itself. Here nothing is saved, so check it now: an outsider always gets 404.
+    await requireConversationMember(conversationId, userId);
+    throw input.error;
+  }
+  return sendMessage(conversationId, userId, input.data);
 }, { avatarUrls: true });
+
+export const postRead = withUser(async (req, userId) =>
+  markRead(pathParamAfter(req.url, "conversations"), userId, markReadSchema.parse(await readJson(req)).seq),
+);

@@ -1,5 +1,8 @@
 import { badRequest, notFound } from "@/shared/application/errors";
 import { ROUTES } from "@/shared/config/routes";
+import { USER_EVENTS } from "@/shared/config/userEvents";
+import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
+import { sendUserEvent } from "@/shared/infrastructure/userEvents";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { friendRepository } from "../infrastructure/friendRepository";
 
@@ -108,6 +111,7 @@ export async function sendFriendRequest(userId: string, targetUserId: string) {
   }
 
   const created = await friendRepository.createPending(userId, targetUserId);
+  finishInBackground(sendUserEvent([targetUserId], USER_EVENTS.badgeChanged));
   friendRepository.findUserById(userId).then((sender) => {
     const senderName = sender?.name || sender?.username || "Ai đó";
     sendPushToUser(targetUserId, {

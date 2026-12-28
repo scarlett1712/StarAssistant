@@ -1,6 +1,9 @@
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
 import { badRequest, notFound } from "@/shared/application/errors";
 import { ROUTES } from "@/shared/config/routes";
+import { USER_EVENTS } from "@/shared/config/userEvents";
+import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
+import { sendUserEvent } from "@/shared/infrastructure/userEvents";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { effectiveShareLevel, toSharedEvents, type ShareLevel } from "../domain/sharedEvent";
 import { sharedCalendarRepository } from "../infrastructure/sharedCalendarRepository";
@@ -61,6 +64,7 @@ export async function inviteToEvent(userId: string, input: InviteToEventInput) {
   if (inviteeIds.length === 0) throw badRequest("common.invalidData");
 
   const participants = await sharedCalendarRepository.createEventInvites(event.id, inviteeIds);
+  finishInBackground(sendUserEvent(inviteeIds, USER_EVENTS.badgeChanged));
   for (const inviteeId of inviteeIds) {
     // Not awaited: a slow push service must not delay the response.
     sendPushToUser(inviteeId, {

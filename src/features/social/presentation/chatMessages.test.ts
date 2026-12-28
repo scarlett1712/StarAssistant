@@ -1,42 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { applySentMessage, mergeServerMessages, type ChatMsg } from "./chatMessages";
+import { isChatMessage, lastSeqWithoutGap, mergeMessages, newestSeq, type ChatMsg } from "./chatMessages";
 
-const message = (id: string, content = id, over: Partial<ChatMsg> = {}): ChatMsg => ({
-  id, conversationId: "c1", senderId: "me", senderType: "USER", content, createdAt: "2026-12-28T00:00:00Z", ...over,
+const saved = (seq: number, over: Partial<ChatMsg> = {}): ChatMsg => ({
+  id: `m${seq}`, conversationId: "c1", senderId: "me", senderType: "USER", content: "hi", createdAt: "2026-12-28T00:00:00Z", seq, ...over,
 });
+const sending = (clientId: string): ChatMsg => ({ ...saved(0), id: clientId, clientId, seq: undefined, status: "sending" });
 const ids = (messages: ChatMsg[]) => messages.map(({ id }) => id);
 
-describe("mergeServerMessages", () => {
-  it("keeps a message that is still being sent", () => {
-    expect(ids(mergeServerMessages([message("1"), message("temp-a", "hi")], [message("1")], "c1"))).toEqual(["1", "temp-a"]);
+describe("mergeMessages", () => {
+  it("orders messages by number and shows each one once", () => {
+    expect(ids(mergeMessages([saved(1), saved(3)], [saved(3), saved(2)]))).toEqual(["m1", "m2", "m3"]);
   });
 
-  it("drops the temporary copy once the server has the message", () => {
-    expect(ids(mergeServerMessages([message("1"), message("temp-a", "hi")], [message("1"), message("2", "hi")], "c1"))).toEqual(["1", "2"]);
+  it("keeps a message that is still being sent at the end", () => {
+    expect(ids(mergeMessages([saved(1), sending("a")], [saved(2)]))).toEqual(["m1", "m2", "a"]);
   });
 
-  it("does not confuse a new message with an older one or another person's with the same text", () => {
-    const shown = [message("1", "hi"), message("temp-a", "hi")];
-    expect(ids(mergeServerMessages(shown, [message("1", "hi"), message("2", "hi", { senderId: "b" })], "c1"))).toEqual(["1", "2", "temp-a"]);
-  });
-
-  it("drops one temporary copy for each arrival", () => {
-    const shown = [message("temp-a", "hi"), message("temp-b", "hi")];
-    expect(ids(mergeServerMessages(shown, [message("1", "hi")], "c1"))).toEqual(["1", "temp-b"]);
-  });
-
-  it("leaves out messages being sent to another conversation", () => {
-    expect(ids(mergeServerMessages([message("temp-a")], [message("9", "x", { conversationId: "c2" })], "c2"))).toEqual(["9"]);
+  it("replaces the message being sent with its saved copy, and only that one, even when the text is the same", () => {
+    expect(ids(mergeMessages([sending("a"), sending("b")], [saved(1, { clientId: "a" })]))).toEqual(["m1", "b"]);
+    expect(ids(mergeMessages([sending("a")], [saved(1, { clientId: null })]))).toEqual(["m1", "a"]);
   });
 });
 
-describe("applySentMessage", () => {
-  it("replaces the temporary message in place and adds the answer", () => {
-    expect(ids(applySentMessage([message("temp-a"), message("3")], "temp-a", [message("2"), message("ai")]))).toEqual(["2", "3", "ai"]);
-  });
+it("finds where messages are missing", () => {
+  expect(lastSeqWithoutGap([])).toBe(0);
+  expect(lastSeqWithoutGap([sending("a")])).toBe(0);
+  expect(lastSeqWithoutGap([saved(51), saved(52), sending("a")])).toBe(52);
+  expect(lastSeqWithoutGap([saved(51), saved(52), saved(54)])).toBe(52);
+  expect(newestSeq([saved(51), saved(54), sending("a")])).toBe(54);
+});
 
-  it("adds nothing twice when a refresh already brought the messages", () => {
-    expect(ids(applySentMessage([message("2"), message("ai")], "temp-a", [message("2"), message("ai")]))).toEqual(["2", "ai"]);
-    expect(ids(applySentMessage([message("2"), message("temp-a")], "temp-a", [message("2")]))).toEqual(["2"]);
-  });
+it("refuses events that are not a complete message", () => {
+  expect(isChatMessage(saved(1))).toBe(true);
+  for (const value of [null, "x", {}, { ...saved(1), seq: undefined }, { ...saved(1), content: { a: 1 } }]) expect(isChatMessage(value)).toBe(false);
 });
