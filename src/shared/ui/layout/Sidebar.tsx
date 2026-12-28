@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { IconButton } from "@/shared/ui/components";
-import { apiRequest } from "@/shared/client/api";
-import { API_ROUTES, ROUTES, isRouteActive } from "@/shared/config/routes";
+import { ROUTES, isRouteActive } from "@/shared/config/routes";
+import { useFriendBadge } from "@/shared/ui/layout/hooks/useFriendBadge";
 import { sidebarLinks } from "@/shared/ui/layout/sidebarLinks";
 import { UserMenu } from "@/shared/ui/layout/UserMenu";
 
@@ -22,30 +21,7 @@ export function Sidebar({ isCollapsed, onToggle, userAvatar, onProfile, onPasswo
   const tShell = useTranslations("shell");
   const tApp = useTranslations("app");
   const pathname = usePathname();
-  const [friendBadge, setFriendBadge] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    const fetchCount = () => {
-      Promise.all([
-        apiRequest<{ incoming: unknown[] }>(API_ROUTES.friends.root).catch(() => ({ incoming: [] })),
-        apiRequest<{ status: string }[]>(API_ROUTES.calendarInvites).catch(() => []),
-        apiRequest<{ hasUnread?: boolean }[]>(API_ROUTES.conversations).catch(() => []),
-      ]).then(([f, inv, convs]) => {
-        if (!active) return;
-        const incomingFriends = f?.incoming?.length ?? 0;
-        const pendingInvites = Array.isArray(inv) ? inv.filter((i) => i.status === "INVITED").length : 0;
-        const unreadConvs = Array.isArray(convs) ? convs.filter((c) => c.hasUnread).length : 0;
-        setFriendBadge(incomingFriends + pendingInvites + unreadConvs);
-      });
-    };
-    fetchCount();
-    const timer = setInterval(fetchCount, 30_000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [pathname]);
+  const friendBadge = useFriendBadge(pathname);
 
   return (
     <aside className={`border-r border-white/20 bg-white/40 transition-all duration-300 hidden md:flex flex-col ${isCollapsed ? "w-24 p-4" : "w-64 p-8"}`}>

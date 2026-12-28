@@ -50,6 +50,10 @@ export const sharedCalendarRepository = {
     });
   },
 
+  countPendingEventInvites(userId: string) {
+    return db.calendarEventParticipant.count({ where: { userId, status: "INVITED" } });
+  },
+
   findOwnedEvent(eventId: string, userId: string) {
     return db.calendarEvent.findFirst({ where: { id: eventId, userId } });
   },

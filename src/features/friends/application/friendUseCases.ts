@@ -50,6 +50,11 @@ export async function listFriends(userId: string) {
   return { friends, incoming, outgoing };
 }
 
+/** Friend requests waiting for the user's answer. */
+export function countIncomingRequests(userId: string): Promise<number> {
+  return friendRepository.countIncomingRequests(userId);
+}
+
 export async function searchUsers(userId: string, rawQuery: string) {
   const q = rawQuery.trim();
   if (q.length < 2) return [];

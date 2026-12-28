@@ -50,6 +50,7 @@ export const API_ROUTES = {
   friends: {
     root: "/api/friends",
     search: "/api/friends/search",
+    badge: "/api/friends/badge",
   },
   calendar: "/api/calendar",
   calendarFriends: "/api/calendar/friends",

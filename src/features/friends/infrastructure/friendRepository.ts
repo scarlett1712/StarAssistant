@@ -22,6 +22,10 @@ export const friendRepository = {
     });
   },
 
+  countIncomingRequests(userId: string) {
+    return db.friendship.count({ where: { addresseeId: userId, status: "PENDING" } });
+  },
+
   searchUsers(excludeUserId: string, q: string) {
     return db.user.findMany({
       where: {

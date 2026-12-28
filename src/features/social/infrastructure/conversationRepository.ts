@@ -20,6 +20,21 @@ export const conversationRepository = {
     });
   },
 
+  /** Only what the unread count needs. Profiles are left out because avatars are large and nobody sees them here. */
+  findConversationReadStates(userId: string) {
+    return db.conversation.findMany({
+      where: { members: { some: { userId } } },
+      select: {
+        id: true,
+        type: true,
+        updatedAt: true,
+        members: { select: { userId: true, lastReadAt: true } },
+        messages: { orderBy: { createdAt: "desc" }, take: 1, select: { senderId: true, createdAt: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+  },
+
   findDirectConversation(userId: string, peerId: string) {
     return db.conversation.findFirst({
       where: {

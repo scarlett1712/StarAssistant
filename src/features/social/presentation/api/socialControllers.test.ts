@@ -5,10 +5,11 @@ vi.mock("@/shared/presentation/requireUser", () => ({ requireUserId: vi.fn(async
 vi.mock("@/shared/infrastructure/webpush", () => ({ sendPushToUser: vi.fn(async () => ({})) }));
 vi.mock("@/shared/infrastructure/supabaseRealtime", () => ({ broadcastSupabaseEvent: vi.fn(async () => undefined) }));
 vi.mock("@/shared/infrastructure/llmGateway", () => ({ postChatCompletion: vi.fn() }));
-vi.mock("@/features/friends/application/friendUseCases", () => ({ getAcceptedFriendIds: vi.fn(async () => ["b", "c"]) }));
+vi.mock("@/features/friends/application/friendUseCases", () => ({ getAcceptedFriendIds: vi.fn(async () => ["b", "c"]), countIncomingRequests: vi.fn(async () => 0) }));
 vi.mock("../../infrastructure/conversationRepository", () => ({
   conversationRepository: {
     findUserConversations: vi.fn(async () => []),
+    findConversationReadStates: vi.fn(async () => []),
     findDirectConversation: vi.fn(async () => null),
     createConversation: vi.fn(async (data: object) => ({ id: "conv", ...data })),
     findConversationMember: vi.fn(async () => ({ id: "membership" })),
@@ -35,6 +36,7 @@ vi.mock("../../infrastructure/sharedCalendarRepository", () => ({
     upsertCalendarShareRule: vi.fn(async () => ({ id: "rule" })),
     findSharedCalendarEvents: vi.fn(async () => []),
     findEventInvites: vi.fn(async () => []),
+    countPendingEventInvites: vi.fn(async () => 0),
     findOwnedEvent: vi.fn(async () => ({ id: "event", title: "Họp" })),
     createEventInvites: vi.fn(async () => []),
     findEventInvite: vi.fn(async () => null),
@@ -53,6 +55,7 @@ vi.mock("../../infrastructure/userSummaryRepository", () => ({
   userSummaryRepository: { findUserSummary: vi.fn(async (id: string) => ({ id })) },
 }));
 
+import { countIncomingRequests } from "@/features/friends/application/friendUseCases";
 import { postChatCompletion } from "@/shared/infrastructure/llmGateway";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { conversationRepository } from "../../infrastructure/conversationRepository";
@@ -63,6 +66,7 @@ import { getConversations, getMessages, postConversation, postMessage } from "./
 import { GET as getProfile } from "./friendProfileController";
 import * as expenses from "./groupExpenseController";
 import { getFriendsCalendar, getInvites, patchInvite, postInvites, putShareRule } from "./sharedCalendarController";
+import { GET as getBadge } from "./socialBadgeController";
 import { getFeed, patchPhotoShare } from "./sharedDiaryController";
 
 type Handler = (req: NextRequest) => Promise<Response>;
@@ -84,6 +88,22 @@ const photoOf = (userId: string) => ({
 });
 
 beforeEach(() => vi.clearAllMocks());
+
+describe("social badge", () => {
+  it("cộng lời mời kết bạn, lời mời lịch và cuộc trò chuyện chưa đọc", async () => {
+    const direct = (id: string, senderId: string) => ({
+      id, type: "DIRECT", updatedAt: at(1), members: [{ userId: "me", lastReadAt: at(1) }, { userId: "b", lastReadAt: null }], messages: [{ senderId, createdAt: at(2) }],
+    });
+    vi.mocked(countIncomingRequests).mockResolvedValueOnce(2);
+    vi.mocked(sharedCalendarRepository.countPendingEventInvites).mockResolvedValueOnce(3);
+    vi.mocked(conversationRepository.findConversationReadStates).mockResolvedValueOnce([
+      direct("1", "b"),
+      direct("trùng người", "b"),
+      { ...direct("nhóm đã đọc", "me"), type: "GROUP" },
+    ] as never);
+    expect((await send(getBadge, "friends/badge")).data).toEqual({ count: 6 });
+  });
+});
 
 describe("conversations", () => {
   it("trả tin cuối và trạng thái chưa đọc", async () => {
