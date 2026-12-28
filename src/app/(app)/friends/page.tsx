@@ -1,13 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Calendar, Camera, Check, MessageCircle, Search, Trash2, UserPlus, Users, UtensilsCrossed, Wallet, X } from "lucide-react";
+import { Calendar, Camera, Check, ChevronLeft, ChevronRight, MessageCircle, Search, Trash2, UserPlus, Users, UtensilsCrossed, Wallet, X } from "lucide-react";
 import { apiRequest } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
 import { API_ROUTES, diaryPhotoImageUrl, ROUTES, withQuery } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, SegmentedControl, TextInput, useToast } from "@/shared/ui/components";
+
+const WEEKDAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+
+function toDateKey(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 interface FriendItem {
   friendshipId: string;
@@ -79,8 +86,13 @@ export default function FriendsPage() {
   const [searching, setSearching] = useState(false);
 
   const [feed, setFeed] = useState<FeedPhoto[]>([]);
+  const [feedSearch, setFeedSearch] = useState("");
+  const [feedAuthorFilter, setFeedAuthorFilter] = useState<string | null>(null);
+
   const [invites, setInvites] = useState<CalendarInvite[]>([]);
   const [selectedCalFriendId, setSelectedCalFriendId] = useState<string | null>(null);
+  const [calMonthDate, setCalMonthDate] = useState(() => new Date());
+  const [calSearch, setCalSearch] = useState("");
   const [friendEvents, setFriendEvents] = useState<SharedEvent[]>([]);
   const [friendCalLevel, setFriendCalLevel] = useState<string>("NONE");
 
@@ -111,7 +123,7 @@ export default function FriendsPage() {
   const loadFeed = useCallback(async () => {
     const cached = getCachedData<FeedPhoto[]>("friends:feed");
     if (cached) setFeed(cached);
-    const list = await apiRequest<FeedPhoto[]>(withQuery(API_ROUTES.diary.feed, { limit: 40 })).catch(() => []);
+    const list = await apiRequest<FeedPhoto[]>(withQuery(API_ROUTES.diary.feed, { limit: 60 })).catch(() => []);
     setFeed(list);
     setCachedData("friends:feed", list);
   }, []);
@@ -124,10 +136,9 @@ export default function FriendsPage() {
     setCachedData("friends:invites", list);
   }, []);
 
-  const loadFriendCalendar = useCallback(async (friendId: string) => {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).toISOString();
+  const loadFriendCalendar = useCallback(async (friendId: string, monthDt: Date) => {
+    const start = new Date(monthDt.getFullYear(), monthDt.getMonth(), 1).toISOString();
+    const end = new Date(monthDt.getFullYear(), monthDt.getMonth() + 1, 0, 23, 59, 59, 999).toISOString();
     const data = await apiRequest<{ level: string; events: SharedEvent[] }>(
       withQuery(API_ROUTES.calendarFriends, { friendId, start, end }),
     ).catch(() => ({ level: "NONE", events: [] }));
@@ -145,10 +156,36 @@ export default function FriendsPage() {
       loadInvites().catch(() => undefined);
       const targetId = selectedCalFriendId || friends[0]?.id;
       if (targetId) {
-        loadFriendCalendar(targetId).catch(() => undefined);
+        loadFriendCalendar(targetId, calMonthDate).catch(() => undefined);
       }
     }
-  }, [tab, friends, selectedCalFriendId, loadFeed, loadInvites, loadFriendCalendar]);
+  }, [tab, friends, selectedCalFriendId, calMonthDate, loadFeed, loadInvites, loadFriendCalendar]);
+
+  const filteredFeed = useMemo(() => {
+    const q = feedSearch.trim().toLowerCase();
+    return feed.filter((p) => {
+      if (feedAuthorFilter && p.user.id !== feedAuthorFilter) return false;
+      if (!q) return true;
+      const hay = `${p.caption ?? ""} ${p.meal?.mealName ?? ""} ${p.user.name ?? ""} ${p.user.username ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [feed, feedSearch, feedAuthorFilter]);
+
+  const filteredFriendEvents = useMemo(() => {
+    const q = calSearch.trim().toLowerCase();
+    if (!q) return friendEvents;
+    return friendEvents.filter((ev) => ev.title.toLowerCase().includes(q));
+  }, [friendEvents, calSearch]);
+
+  const monthDays = useMemo(() => {
+    const count = new Date(calMonthDate.getFullYear(), calMonthDate.getMonth() + 1, 0).getDate();
+    return Array.from({ length: count }, (_, i) => new Date(calMonthDate.getFullYear(), calMonthDate.getMonth(), i + 1));
+  }, [calMonthDate]);
+
+  const leadingEmpty = useMemo(() => {
+    const day = new Date(calMonthDate.getFullYear(), calMonthDate.getMonth(), 1).getDay();
+    return day === 0 ? 6 : day - 1;
+  }, [calMonthDate]);
 
   const handleSearch = async () => {
     if (query.trim().length < 2) return;
@@ -295,10 +332,12 @@ export default function FriendsPage() {
                   const lvl = rules[f.id] ?? "NONE";
                   return (
                     <div key={f.id} className="rounded-2xl bg-gray-50 p-4 flex items-center justify-between flex-wrap gap-3">
-                      <div>
-                        <div className="text-sm font-bold text-gray-900">{f.name || f.email}</div>
+                      <Link href={`${ROUTES.friends}/${f.id}`} className="group">
+                        <div className="text-sm font-bold text-gray-900 group-hover:text-primary transition">
+                          {f.name || f.email}
+                        </div>
                         <div className="text-xs text-gray-500">{f.email}</div>
-                      </div>
+                      </Link>
                       <div className="flex items-center flex-wrap gap-2">
                         <span className="inline-flex items-center gap-1 text-xs font-bold text-gray-500">
                           <Calendar className="h-3.5 w-3.5" /> Lịch:
@@ -344,14 +383,47 @@ export default function FriendsPage() {
 
       {tab === "feed" && (
         <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-4">
-          <h2 className="text-base font-black text-purple-950 flex items-center gap-2">
-            <Camera className="h-4 w-4 text-primary" /> Feed Locket chung
-          </h2>
-          {feed.length === 0 ? (
-            <p className="text-sm text-gray-400">Chưa có ảnh nào được chia sẻ.</p>
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <h2 className="text-base font-black text-purple-950 flex items-center gap-2">
+              <Camera className="h-4 w-4 text-primary" /> Feed Locket chung ({filteredFeed.length})
+            </h2>
+            <TextInput
+              value={feedSearch}
+              onChange={(e) => setFeedSearch(e.target.value)}
+              placeholder="Tìm chú thích, món ăn, tên..."
+              className="w-full sm:w-64 text-base sm:text-sm"
+            />
+          </div>
+
+          {friends.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setFeedAuthorFilter(null)}
+                className={`rounded-full px-3 py-1 text-xs font-bold border ${
+                  !feedAuthorFilter ? "bg-primary text-white border-primary" : "bg-gray-50 text-gray-700 border-gray-200"
+                }`}
+              >
+                Tất cả
+              </button>
+              {friends.map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setFeedAuthorFilter(feedAuthorFilter === f.id ? null : f.id)}
+                  className={`rounded-full px-3 py-1 text-xs font-bold border ${
+                    feedAuthorFilter === f.id ? "bg-primary text-white border-primary" : "bg-gray-50 text-gray-700 border-gray-200"
+                  }`}
+                >
+                  {f.name || f.email}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {filteredFeed.length === 0 ? (
+            <p className="text-sm text-gray-400">Chưa có ảnh nào khớp bộ lọc.</p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {feed.map((p) => (
+              {filteredFeed.map((p) => (
                 <div key={p.id} className="rounded-3xl overflow-hidden border border-purple-50 bg-gray-50">
                   <div className="relative aspect-square bg-gray-900">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -378,7 +450,9 @@ export default function FriendsPage() {
                     )}
                   </div>
                   <div className="p-3 flex items-center justify-between text-xs">
-                    <span className="font-bold text-gray-900">{p.isOwner ? "Bạn" : p.user.name || p.user.username || "Bạn bè"}</span>
+                    <Link href={`${ROUTES.friends}/${p.user.id}`} className="font-bold text-gray-900 hover:text-primary transition">
+                      {p.isOwner ? "Bạn" : p.user.name || p.user.username || "Bạn bè"}
+                    </Link>
                     <span className="text-gray-400">{p.dateKey}</span>
                   </div>
                 </div>
@@ -417,7 +491,32 @@ export default function FriendsPage() {
           )}
 
           <div className="bg-white rounded-4xl p-6 shadow-sm border border-purple-50 space-y-4">
-            <h2 className="text-base font-black text-purple-950">Lịch của bạn bè tháng này</h2>
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <h2 className="text-base font-black text-purple-950">
+                Lịch tháng {calMonthDate.getMonth() + 1}/{calMonthDate.getFullYear()}
+              </h2>
+              <div className="flex items-center gap-2">
+                <TextInput
+                  value={calSearch}
+                  onChange={(e) => setCalSearch(e.target.value)}
+                  placeholder="Tìm sự kiện..."
+                  className="w-40 text-base sm:text-sm"
+                />
+                <button
+                  onClick={() => setCalMonthDate(new Date(calMonthDate.getFullYear(), calMonthDate.getMonth() - 1, 1))}
+                  className="p-1.5 rounded-full hover:bg-purple-50"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => setCalMonthDate(new Date(calMonthDate.getFullYear(), calMonthDate.getMonth() + 1, 1))}
+                  className="p-1.5 rounded-full hover:bg-purple-50"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
             {friends.length === 0 ? (
               <p className="text-sm text-gray-400">Kết bạn để xem lịch chung nhé!</p>
             ) : (
@@ -438,23 +537,47 @@ export default function FriendsPage() {
                     );
                   })}
                 </div>
+
                 {friendCalLevel === "NONE" ? (
                   <p className="text-sm text-gray-400">Bạn này chưa chia sẻ lịch cho bạn.</p>
-                ) : friendEvents.length === 0 ? (
-                  <p className="text-sm text-gray-400">Không có sự kiện nào trong tháng này.</p>
                 ) : (
-                  <div className="space-y-2">
-                    {friendEvents.map((ev) => (
-                      <div key={ev.id} className="rounded-2xl bg-purple-50/50 px-4 py-3">
-                        <div className="text-sm font-bold text-gray-900">
-                          {ev.visibility === "BUSY_ONLY" ? "🔒 Bận" : ev.title}
-                        </div>
-                        <div className="text-xs text-gray-500">
-                          {new Date(ev.startAt).toLocaleString("vi-VN")} – {new Date(ev.endAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <>
+                    <div className="grid grid-cols-7 gap-1.5 text-center text-2xs font-black text-gray-400">
+                      {WEEKDAYS.map((wd) => (
+                        <div key={wd}>{wd}</div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {Array.from({ length: leadingEmpty }).map((_, i) => (
+                        <div key={`e-${i}`} className="min-h-[68px]" />
+                      ))}
+                      {monthDays.map((d) => {
+                        const k = toDateKey(d);
+                        const dayEvents = filteredFriendEvents.filter((ev) => toDateKey(new Date(ev.startAt)) === k);
+                        return (
+                          <div key={k} className="min-h-[68px] rounded-xl border border-purple-50 bg-purple-50/20 p-1.5 space-y-1">
+                            <div className="text-2xs font-black text-gray-600">{d.getDate()}</div>
+                            {dayEvents.slice(0, 3).map((ev) => (
+                              <div
+                                key={ev.id}
+                                className={`rounded-md px-1.5 py-0.5 text-2xs font-bold truncate ${
+                                  ev.visibility === "BUSY_ONLY"
+                                    ? "bg-gray-200 text-gray-500"
+                                    : "bg-primary/15 text-primary"
+                                }`}
+                                title={ev.visibility === "BUSY_ONLY" ? "Bận" : ev.title}
+                              >
+                                {ev.visibility === "BUSY_ONLY" ? "Bận" : ev.title}
+                              </div>
+                            ))}
+                            {dayEvents.length > 3 && (
+                              <div className="text-2xs font-bold text-gray-400">+{dayEvents.length - 3}</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </>
             )}

@@ -1313,7 +1313,15 @@ declare const messages: {
       "editCaption": "Sửa ghi chú",
       "saveCaption": "Lưu ghi chú",
       "captionUpdated": "Đã cập nhật ghi chú!",
-      "removeLink": "Gỡ gắn kết"
+      "removeLink": "Gỡ gắn kết",
+      "shareLabel": "Quyền chia sẻ Locket",
+      "visibilityPrivate": "Riêng tư",
+      "visibilityFriends": "Bạn bè",
+      "visibilityPublic": "Công khai",
+      "hideCalories": "Ẩn calo",
+      "showCalories": "Hiện calo",
+      "hideAmount": "Ẩn số tiền",
+      "showAmount": "Hiện số tiền"
     },
     "dashboard": {
       "title": "Nhật ký",

@@ -5,7 +5,7 @@ import { useSession } from "next-auth/react";
 import { ChevronLeft, ChevronRight, MessageCircle, Plus, Send, Sparkles, Users, Wallet } from "lucide-react";
 import { apiRequest } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
-import { API_ROUTES } from "@/shared/config/routes";
+import { API_ROUTES, ASSETS, ROUTES } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, TextInput, useToast } from "@/shared/ui/components";
 
@@ -70,6 +70,7 @@ export default function MessagesPage() {
 
   const [friends, setFriends] = useState<{ id: string; name: string | null; email: string }[]>([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [creatingGroupSubmit, setCreatingGroupSubmit] = useState(false);
   const [groupTitle, setGroupTitle] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -195,17 +196,36 @@ export default function MessagesPage() {
   };
 
   const handleCreateGroup = async () => {
-    if (!groupTitle.trim() || selectedFriendIds.length === 0) return;
-    const conv = await apiRequest<Conversation>(API_ROUTES.conversations, {
-      method: "POST",
-      body: { type: "GROUP", title: groupTitle.trim(), memberIds: selectedFriendIds },
-    });
-    setCreatingGroup(false);
-    setGroupTitle("");
-    setSelectedFriendIds([]);
-    await loadConvs();
-    setSelectedId(conv.id);
-    toast.success("Đã tạo nhóm chat!");
+    if (creatingGroupSubmit) return;
+    if (!groupTitle.trim()) {
+      toast.error("Nhập tên nhóm nhé!");
+      return;
+    }
+    if (selectedFriendIds.length < 2) {
+      toast.error("Nhóm cần ít nhất 3 người (bạn + tối thiểu 2 bạn bè)");
+      return;
+    }
+    setCreatingGroupSubmit(true);
+    try {
+      const conv = await apiRequest<Conversation>(API_ROUTES.conversations, {
+        method: "POST",
+        body: { type: "GROUP", title: groupTitle.trim(), memberIds: selectedFriendIds },
+      });
+      setCreatingGroup(false);
+      setGroupTitle("");
+      setSelectedFriendIds([]);
+      setConversations((prev) => {
+        const next = sortByLatest([conv, ...prev.filter((c) => c.id !== conv.id)]);
+        setCachedData("messages:convs", next);
+        return next;
+      });
+      setSelectedId(conv.id);
+      toast.success("Đã tạo nhóm chat!");
+    } catch {
+      toast.error("Không thể tạo nhóm lúc này");
+    } finally {
+      setCreatingGroupSubmit(false);
+    }
   };
 
   const handleAddExpense = async () => {
@@ -260,8 +280,13 @@ export default function MessagesPage() {
               );
             })}
           </div>
-          <Button size="sm" onClick={handleCreateGroup}>
-            Tạo nhóm
+          <Button
+            size="sm"
+            loading={creatingGroupSubmit}
+            disabled={creatingGroupSubmit || selectedFriendIds.length < 2 || !groupTitle.trim()}
+            onClick={handleCreateGroup}
+          >
+            Tạo nhóm ({selectedFriendIds.length + 1} người)
           </Button>
         </div>
       )}
@@ -340,7 +365,16 @@ export default function MessagesPage() {
           {activeConv ? (
             <>
               <div className="flex items-center justify-between border-b border-purple-50 pb-3 mb-3 gap-2">
-                <div className="font-black text-purple-950 truncate">{convLabel(activeConv)}</div>
+                {activeConv.type === "DIRECT" ? (
+                  <a
+                    href={`${ROUTES.friends}/${activeConv.members.find((m) => m.userId !== myUserId)?.userId ?? ""}`}
+                    className="font-black text-purple-950 truncate hover:text-primary transition"
+                  >
+                    {convLabel(activeConv)}
+                  </a>
+                ) : (
+                  <div className="font-black text-purple-950 truncate">{convLabel(activeConv)}</div>
+                )}
                 <Button size="sm" variant="secondary" onClick={() => setShowSplit((v) => !v)} icon={<Wallet className="h-3.5 w-3.5" />}>
                   Chia tiền ({expenseData.expenses.length})
                 </Button>
@@ -385,7 +419,7 @@ export default function MessagesPage() {
                   const isAi = m.senderType === "AI";
                   const isMine = !isAi && Boolean(myUserId && m.senderId === myUserId);
                   const avatarUrl = isAi
-                    ? "/chatbot-star.png"
+                    ? ASSETS.mascotIcon
                     : m.sender?.image ||
                       activeConv.members.find((mem) => mem.userId === m.senderId)?.user.image ||
                       null;

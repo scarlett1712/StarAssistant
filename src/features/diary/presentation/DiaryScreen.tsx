@@ -10,7 +10,7 @@ import { fetchWithCache, notifyDataChanged } from "@/shared/client/cacheSync";
 import { useDataSync } from "@/shared/client/hooks";
 import { formatDate } from "@/shared/i18n/format";
 import { toLocalDateKey, toLocalMonthKey, formatShortCurrencyTag } from "@/features/diary/domain/diaryDate";
-import { Button, IconButton, LinkedDeleteModal, Modal, TextInput, useConfirm, useToast } from "@/shared/ui/components";
+import { Button, IconButton, LinkedDeleteModal, Modal, SegmentedControl, TextInput, useConfirm, useToast } from "@/shared/ui/components";
 import { DiaryPhotoCard } from "./components/DiaryPhotoCard";
 import { DiaryCaptureModal } from "./components/DiaryCaptureModal";
 import type { DiaryDayResponse, DiaryMonthResponse, DiaryPhoto } from "./types";
@@ -35,6 +35,9 @@ export default function DiaryScreen() {
   const [captureOpen, setCaptureOpen] = useState(false);
   const [editingPhoto, setEditingPhoto] = useState<DiaryPhoto | null>(null);
   const [editCaption, setEditCaption] = useState("");
+  const [editVisibility, setEditVisibility] = useState<"PRIVATE" | "FRIENDS" | "PUBLIC">("PRIVATE");
+  const [editHideCalories, setEditHideCalories] = useState(false);
+  const [editHideAmount, setEditHideAmount] = useState(false);
   const [deletingPhoto, setDeletingPhoto] = useState<DiaryPhoto | null>(null);
 
   const selectedDateKey = toLocalDateKey(selectedDate);
@@ -173,6 +176,15 @@ export default function DiaryScreen() {
         method: "PATCH",
         body: { id: editingPhoto.id, caption: editCaption },
       });
+      await apiRequest(API_ROUTES.diary.photoShare, {
+        method: "PATCH",
+        body: {
+          photoId: editingPhoto.id,
+          visibility: editVisibility,
+          hideMealCalories: editHideCalories,
+          hideTransactionAmount: editHideAmount,
+        },
+      });
       setEditingPhoto(null);
       notifyDataChanged("diary");
       loadMonth();
@@ -300,8 +312,20 @@ export default function DiaryScreen() {
                     <DiaryPhotoCard
                       photo={photo}
                       onEditCaption={(p) => {
+                        const meta = p as DiaryPhoto & {
+                          visibility?: "PRIVATE" | "FRIENDS" | "PUBLIC";
+                          hideMealCalories?: boolean;
+                          hideTransactionAmount?: boolean;
+                        };
                         setEditingPhoto(p);
                         setEditCaption(p.caption ?? "");
+                        setEditVisibility(
+                          meta.visibility === "FRIENDS" || meta.visibility === "PUBLIC"
+                            ? meta.visibility
+                            : "PRIVATE",
+                        );
+                        setEditHideCalories(Boolean(meta.hideMealCalories));
+                        setEditHideAmount(Boolean(meta.hideTransactionAmount));
                       }}
                       onDelete={handleDeletePhoto}
                     />
@@ -388,6 +412,39 @@ export default function DiaryScreen() {
             onChange={(e) => setEditCaption(e.target.value)}
             placeholder={tCam("captionPlaceholder")}
           />
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-gray-600">{tCam("shareLabel")}</div>
+            <SegmentedControl
+              size="sm"
+              options={[
+                { value: "PRIVATE", label: tCam("visibilityPrivate") },
+                { value: "FRIENDS", label: tCam("visibilityFriends") },
+                { value: "PUBLIC", label: tCam("visibilityPublic") },
+              ]}
+              value={editVisibility}
+              onChange={setEditVisibility}
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEditHideCalories((v) => !v)}
+                className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
+                  editHideCalories ? "bg-primary-soft text-primary" : "bg-gray-100 text-gray-500"
+                }`}
+              >
+                {editHideCalories ? tCam("hideCalories") : tCam("showCalories")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditHideAmount((v) => !v)}
+                className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
+                  editHideAmount ? "bg-primary-soft text-primary" : "bg-gray-100 text-gray-500"
+                }`}
+              >
+                {editHideAmount ? tCam("hideAmount") : tCam("showAmount")}
+              </button>
+            </div>
+          </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditingPhoto(null)}>
               {tc("action.cancel")}

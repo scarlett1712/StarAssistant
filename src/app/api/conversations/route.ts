@@ -69,6 +69,10 @@ export const POST = withUser(async (req, userId) => {
     });
   }
 
+  if (body.type === "GROUP" && validTargets.length < 2) {
+    throw badRequest("common.invalidData");
+  }
+
   return socialRepository.createConversation({
     type: "GROUP",
     title: body.title || "Nhóm bạn mới",

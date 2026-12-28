@@ -1,6 +1,39 @@
 import { db } from "@/shared/infrastructure/db";
 
 export const socialRepository = {
+  // --- Friend Profile ---
+  findUserSummary(id: string) {
+    return db.user.findUnique({
+      where: { id },
+      select: { id: true, name: true, username: true, image: true },
+    });
+  },
+
+  findFriendVisiblePhotos(ownerId: string, viewerId: string, limit = 30) {
+    return db.diaryPhoto.findMany({
+      where: {
+        userId: ownerId,
+        OR: [
+          { visibility: "PUBLIC" },
+          { visibility: "FRIENDS" },
+          { visibility: "CUSTOM", audiences: { some: { userId: viewerId } } },
+        ],
+      },
+      select: {
+        id: true,
+        dateKey: true,
+        takenAt: true,
+        caption: true,
+        hideMealCalories: true,
+        hideTransactionAmount: true,
+        meal: { select: { id: true, mealName: true, calories: true, note: true } },
+        transaction: { select: { id: true, type: true, amount: true, note: true } },
+      },
+      orderBy: { takenAt: "desc" },
+      take: limit,
+    });
+  },
+
   // --- Diary Feed & Share ---
   findFeedPhotos(userId: string, friendIds: string[], limit: number) {
     return db.diaryPhoto.findMany({
