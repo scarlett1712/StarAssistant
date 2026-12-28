@@ -596,6 +596,13 @@ declare const messages: {
       "title": "Chỉnh sửa giao dịch",
       "submitting": "Đang lưu thay đổi...",
       "submit": "Lưu thay đổi ➔"
+    },
+    "insights": {
+      "title": "Phân tích & Cảnh báo biến thiên (T{month}/{year})",
+      "burnRate": "Tốc độ chi:",
+      "perDay": "/ngày",
+      "projected": "Dự báo cuối tháng:",
+      "briefBtn": "Star Brief tháng {month}"
     }
   },
   "calendar": {

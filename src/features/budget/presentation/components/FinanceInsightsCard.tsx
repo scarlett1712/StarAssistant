@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, Sparkles, TrendingUp } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { apiRequest } from "@/shared/client/api";
 import { API_ROUTES, ROUTES, withQuery } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
@@ -14,6 +15,7 @@ interface FinanceInsightsCardProps {
 }
 
 export function FinanceInsightsCard({ year, month }: FinanceInsightsCardProps) {
+  const t = useTranslations("budget.insights");
   const [report, setReport] = useState<FinanceInsightsReport | null>(null);
 
   useEffect(() => {
@@ -38,11 +40,16 @@ export function FinanceInsightsCard({ year, month }: FinanceInsightsCardProps) {
         <div>
           <h3 className="text-base font-black text-purple-950 flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-primary" />
-            Phân tích & Cảnh báo biến thiên (T{month}/{year})
+            {t("title", { month: String(month), year: String(year) })}
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            Tốc độ chi: <span className="font-bold text-gray-800">{formatVND(report.burnRatePerDay)}/ngày</span>
-            {" • "}Dự báo cuối tháng:{" "}
+            {t("burnRate")}{" "}
+            <span className="font-bold text-gray-800">
+              {formatVND(report.burnRatePerDay)}
+              {t("perDay")}
+            </span>
+            {" • "}
+            {t("projected")}{" "}
             <span className="font-bold text-gray-800">{formatVND(report.projectedMonthExpense)}</span>
           </p>
         </div>
@@ -51,7 +58,7 @@ export function FinanceInsightsCard({ year, month }: FinanceInsightsCardProps) {
           className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-3.5 py-2 text-xs font-black text-primary hover:bg-purple-100 transition"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          Star Brief tháng {month}
+          {t("briefBtn", { month: String(month) })}
         </Link>
       </div>
 

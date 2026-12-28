@@ -1,5 +1,5 @@
 import { badRequest, notFound } from "@/shared/application/errors";
-import { db } from "@/shared/infrastructure/db";
+import { friendRepository } from "../infrastructure/friendRepository";
 
 export function maskEmail(email: string): string {
   const [local, domain] = email.split("@");
@@ -9,27 +9,12 @@ export function maskEmail(email: string): string {
 }
 
 export async function getAcceptedFriendIds(userId: string): Promise<string[]> {
-  const rows = await db.friendship.findMany({
-    where: {
-      status: "ACCEPTED",
-      OR: [{ requesterId: userId }, { addresseeId: userId }],
-    },
-    select: { requesterId: true, addresseeId: true },
-  });
+  const rows = await friendRepository.findAcceptedFriendships(userId);
   return rows.map((r) => (r.requesterId === userId ? r.addresseeId : r.requesterId));
 }
 
 export async function listFriends(userId: string) {
-  const rows = await db.friendship.findMany({
-    where: {
-      OR: [{ requesterId: userId }, { addresseeId: userId }],
-    },
-    include: {
-      requester: { select: { id: true, name: true, username: true, email: true, image: true } },
-      addressee: { select: { id: true, name: true, username: true, email: true, image: true } },
-    },
-    orderBy: { updatedAt: "desc" },
-  });
+  const rows = await friendRepository.findAllFriendships(userId);
 
   const friends: {
     friendshipId: string;
@@ -67,27 +52,11 @@ export async function searchUsers(userId: string, rawQuery: string) {
   const q = rawQuery.trim();
   if (q.length < 2) return [];
 
-  const users = await db.user.findMany({
-    where: {
-      id: { not: userId },
-      OR: [
-        { name: { contains: q, mode: "insensitive" } },
-        { username: { contains: q, mode: "insensitive" } },
-        { email: { equals: q, mode: "insensitive" } },
-      ],
-    },
-    select: { id: true, name: true, username: true, email: true, image: true },
-    take: 20,
-  });
-
-  const relations = await db.friendship.findMany({
-    where: {
-      OR: [
-        { requesterId: userId, addresseeId: { in: users.map((u) => u.id) } },
-        { addresseeId: userId, requesterId: { in: users.map((u) => u.id) } },
-      ],
-    },
-  });
+  const users = await friendRepository.searchUsers(userId, q);
+  const relations = await friendRepository.findRelationsWithUsers(
+    userId,
+    users.map((u) => u.id),
+  );
 
   const relMap = new Map<string, { id: string; status: string; isRequester: boolean }>();
   for (const r of relations) {
@@ -116,33 +85,20 @@ export async function sendFriendRequest(userId: string, targetUserId: string) {
   if (!targetUserId || targetUserId === userId) {
     throw badRequest("common.invalidData");
   }
-  const target = await db.user.findUnique({ where: { id: targetUserId }, select: { id: true } });
+  const target = await friendRepository.findUserById(targetUserId);
   if (!target) throw notFound("common.notFound");
 
-  const existing = await db.friendship.findFirst({
-    where: {
-      OR: [
-        { requesterId: userId, addresseeId: targetUserId },
-        { requesterId: targetUserId, addresseeId: userId },
-      ],
-    },
-  });
-
+  const existing = await friendRepository.findBetween(userId, targetUserId);
   if (existing) {
     if (existing.status === "BLOCKED") throw badRequest("common.conflict");
     if (existing.status === "ACCEPTED") return existing;
     if (existing.addresseeId === userId) {
-      return db.friendship.update({
-        where: { id: existing.id },
-        data: { status: "ACCEPTED" },
-      });
+      return friendRepository.updateStatus(existing.id, "ACCEPTED");
     }
     return existing;
   }
 
-  return db.friendship.create({
-    data: { requesterId: userId, addresseeId: targetUserId, status: "PENDING" },
-  });
+  return friendRepository.createPending(userId, targetUserId);
 }
 
 export async function respondFriendRequest(
@@ -150,33 +106,23 @@ export async function respondFriendRequest(
   friendshipId: string,
   action: "accept" | "decline" | "block",
 ) {
-  const rel = await db.friendship.findFirst({
-    where: {
-      id: friendshipId,
-      OR: [{ requesterId: userId }, { addresseeId: userId }],
-    },
-  });
+  const rel = await friendRepository.findOwnedById(friendshipId, userId);
   if (!rel) throw notFound("common.notFound");
 
   if (action === "decline") {
-    await db.friendship.delete({ where: { id: rel.id } });
+    await friendRepository.deleteById(rel.id);
     return { deleted: true };
   }
   if (action === "block") {
-    return db.friendship.update({ where: { id: rel.id }, data: { status: "BLOCKED" } });
+    return friendRepository.updateStatus(rel.id, "BLOCKED");
   }
   if (rel.addresseeId !== userId) throw badRequest("common.unauthorized");
-  return db.friendship.update({ where: { id: rel.id }, data: { status: "ACCEPTED" } });
+  return friendRepository.updateStatus(rel.id, "ACCEPTED");
 }
 
 export async function removeFriendship(userId: string, friendshipId: string) {
-  const rel = await db.friendship.findFirst({
-    where: {
-      id: friendshipId,
-      OR: [{ requesterId: userId }, { addresseeId: userId }],
-    },
-  });
+  const rel = await friendRepository.findOwnedById(friendshipId, userId);
   if (!rel) throw notFound("common.notFound");
-  await db.friendship.delete({ where: { id: rel.id } });
+  await friendRepository.deleteById(rel.id);
   return { deleted: true };
 }

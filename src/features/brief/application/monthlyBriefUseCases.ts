@@ -1,8 +1,6 @@
-import { getBudgetOverview, listTransactions } from "@/features/budget/application/budgetUseCases";
-import { buildFinanceInsights } from "@/features/budget/domain/financeInsights";
 import { appMonthRange } from "@/shared/domain/time";
-import { db } from "@/shared/infrastructure/db";
 import { postChatCompletion } from "@/shared/infrastructure/llmGateway";
+import { monthlyBriefRepository } from "../infrastructure/monthlyBriefRepository";
 
 const GEMINI_MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash"];
 
@@ -44,45 +42,8 @@ export async function computeMonthlyBriefStats(
   month: number,
 ): Promise<MonthlyBriefStats> {
   const range = appMonthRange(year, month);
-  const monthPrefix = `${year}-${String(month).padStart(2, "0")}`;
-  const prevYear = month === 1 ? year - 1 : year;
-  const prevMonth = month === 1 ? 12 : month - 1;
-
-  const [photos, diaryEntries, meals, waterLogs, events, tasks, overview, prevTxs] =
-    await Promise.all([
-      db.diaryPhoto.findMany({
-        where: { userId, dateKey: { startsWith: monthPrefix } },
-        select: { id: true, takenAt: true },
-        orderBy: { takenAt: "desc" },
-      }),
-      db.diaryEntry.findMany({
-        where: { userId, dateKey: { startsWith: monthPrefix } },
-        select: { mood: true, content: true },
-      }),
-      db.mealEntry.findMany({
-        where: { userId, eatenAt: { gte: range.start, lt: range.end } },
-        select: { mealName: true, calories: true, eatenAt: true },
-      }),
-      db.waterLog.findMany({
-        where: { userId, loggedAt: { gte: range.start, lt: range.end } },
-        select: { amountMl: true, loggedAt: true },
-      }),
-      db.calendarEvent.count({
-        where: { userId, startAt: { gte: range.start, lt: range.end } },
-      }),
-      db.taskItem.findMany({
-        where: {
-          userId,
-          OR: [
-            { dueAt: { gte: range.start, lt: range.end } },
-            { AND: [{ dueAt: null }, { createdAt: { gte: range.start, lt: range.end } }] },
-          ],
-        },
-        select: { completed: true },
-      }),
-      getBudgetOverview(userId, year, month),
-      listTransactions(userId, appMonthRange(prevYear, prevMonth)),
-    ]);
+  const { photos, diaryEntries, meals, waterLogs, events, tasks, categories, goals, transactions } =
+    await monthlyBriefRepository.loadMonthData(userId, year, month, range);
 
   // Mood frequency
   const moodCounts = new Map<string, number>();
@@ -115,17 +76,27 @@ export async function computeMonthlyBriefStats(
   const tasksTotal = tasks.length;
   const tasksCompleted = tasks.filter((t) => t.completed).length;
 
-  // Finance insights
-  const insights = buildFinanceInsights({
-    year,
-    month,
-    categories: overview.categories.filter(
-      (c): c is typeof c & { type: "INCOME" | "EXPENSE" } => c.type === "INCOME" || c.type === "EXPENSE",
-    ),
-    goals: overview.goals,
-    transactions: overview.transactions,
-    previousTransactions: prevTxs,
-  });
+  // Finance summary (computed directly to keep features decoupled)
+  let income = 0;
+  let expense = 0;
+  const spentByCat = new Map<string, number>();
+  for (const tx of transactions) {
+    if (tx.type === "INCOME") income += tx.amount;
+    if (tx.type === "EXPENSE") {
+      expense += tx.amount;
+      if (tx.categoryId) spentByCat.set(tx.categoryId, (spentByCat.get(tx.categoryId) ?? 0) + tx.amount);
+    }
+  }
+  const net = income - expense;
+  const savingsRate = income > 0 ? Math.round((net / income) * 100) : 0;
+  const overspentCategories = categories
+    .filter((c) => c.type === "EXPENSE")
+    .filter((c) => {
+      const goal = goals.find((g) => g.categoryId === c.id)?.amount ?? 0;
+      const actual = spentByCat.get(c.id) ?? 0;
+      return goal > 0 && actual > goal;
+    })
+    .map((c) => c.name);
 
   return {
     year,
@@ -150,12 +121,15 @@ export async function computeMonthlyBriefStats(
       completionRate: tasksTotal > 0 ? Math.round((tasksCompleted / tasksTotal) * 100) : 0,
     },
     finance: {
-      income: insights.income,
-      expense: insights.expense,
-      net: insights.net,
-      savingsRate: insights.savingsRate,
-      overspentCategories: insights.alerts.filter((a) => a.status === "over").map((a) => a.name),
-      topSuggestion: insights.suggestions[0]?.message ?? null,
+      income,
+      expense,
+      net,
+      savingsRate,
+      overspentCategories,
+      topSuggestion:
+        overspentCategories.length > 0
+          ? `Lưu ý các danh mục vượt ngân sách: ${overspentCategories.join(", ")}.`
+          : null,
     },
   };
 }
@@ -208,9 +182,7 @@ async function generateNarrativeWithAi(stats: MonthlyBriefStats): Promise<string
 
 export async function getMonthlyBrief(userId: string, year: number, month: number, regenerate = false) {
   if (!regenerate) {
-    const existing = await db.monthlyBrief.findUnique({
-      where: { userId_year_month: { userId, year, month } },
-    });
+    const existing = await monthlyBriefRepository.findBrief(userId, year, month);
     if (existing) {
       return {
         year: existing.year,
@@ -224,12 +196,7 @@ export async function getMonthlyBrief(userId: string, year: number, month: numbe
 
   const stats = await computeMonthlyBriefStats(userId, year, month);
   const narrative = regenerate ? await generateNarrativeWithAi(stats) : buildFallbackNarrative(stats);
-
-  const saved = await db.monthlyBrief.upsert({
-    where: { userId_year_month: { userId, year, month } },
-    create: { userId, year, month, statsJson: stats as never, narrative },
-    update: { statsJson: stats as never, narrative },
-  });
+  const saved = await monthlyBriefRepository.upsertBrief(userId, year, month, stats, narrative);
 
   return {
     year: saved.year,
