@@ -244,7 +244,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     aria-label={tShell("header.profileAria")}
                   >
                     {userAvatar ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- the avatar is a user-uploaded data URL, which next/image cannot optimise
+                      // eslint-disable-next-line @next/next/no-img-element -- the avatar needs the session cookie, which the next/image optimizer does not send
                       <img src={userAvatar} alt={tShell("sidebar.avatarAlt")} className="h-full w-full object-cover" />
                     ) : (
                       <UserIcon className="h-5 w-5" />

@@ -1,5 +1,7 @@
 import { setWaterGoal } from "@/features/water/application/waterUseCases";
 import { recommendedDailyWaterMl } from "@/features/water/domain/reminderSlots";
+import { notFound } from "@/shared/application/errors";
+import { parseImageDataUrl } from "@/shared/domain/imageDataUrl";
 import { buildProfileData, mergeProfileForGoals, type ProfileGoalsInput } from "../domain/profileData";
 import { profileRepository, type UserIdentityUpdate } from "../infrastructure/profileRepository";
 import type { UpdateProfileInput } from "./profileSchemas";
@@ -11,6 +13,14 @@ export async function getProfile(userId: string) {
     profileRepository.findUserIdentity(userId),
   ]);
   return { ...profile, name: user?.name, image: user?.image, email: user?.email };
+}
+
+/** A user's avatar, decoded, with the stored text it came from. Avatars are shown to every signed-in user. */
+export async function getAvatar(userId: string) {
+  const dataUrl = await profileRepository.findAvatar(userId);
+  const image = dataUrl ? parseImageDataUrl(dataUrl) : null;
+  if (!dataUrl || !image) throw notFound("common.notFound");
+  return { dataUrl, image };
 }
 
 /** Health profile only, or null if missing, for the chatbot's get_profile tool. */

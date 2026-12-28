@@ -11,12 +11,15 @@ async function memberConversationId(url: string, userId: string): Promise<string
   return conversationId;
 }
 
-export const GET = withUser(async (req, userId) => getGroupExpenses(await memberConversationId(req.url, userId)));
+export const GET = withUser(
+  async (req, userId) => getGroupExpenses(await memberConversationId(req.url, userId)),
+  { avatarUrls: true },
+);
 
 export const POST = withUser(async (req, userId) => {
   const conversationId = await memberConversationId(req.url, userId);
   return createGroupExpense(conversationId, userId, createGroupExpenseSchema.parse(await readJson(req)));
-});
+}, { avatarUrls: true });
 
 export const PATCH = withUser(async (req, userId) => {
   const conversationId = await memberConversationId(req.url, userId);

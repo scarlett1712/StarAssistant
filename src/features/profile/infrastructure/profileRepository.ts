@@ -15,6 +15,11 @@ export const profileRepository = {
     return db.user.findUnique({ where: { id: userId }, select: { name: true, image: true, email: true } });
   },
 
+  async findAvatar(userId: string): Promise<string | null> {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { image: true } });
+    return user?.image ?? null;
+  },
+
   upsertProfile(userId: string, data: ProfileData) {
     return db.profile.upsert({
       where: { userId },

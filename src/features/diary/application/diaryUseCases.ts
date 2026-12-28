@@ -1,7 +1,8 @@
 import { badRequest, notFound } from "@/shared/application/errors";
 import { createMealEntry, deleteMealEntry } from "@/features/nutrition/application/mealUseCases";
 import { createTransaction, deleteTransaction } from "@/features/budget/application/budgetUseCases";
-import { isValidDateKey, isValidMonthKey, parseImageDataUrl, toAppDateKey } from "../domain/diaryDate";
+import { parseImageDataUrl } from "@/shared/domain/imageDataUrl";
+import { isValidDateKey, isValidMonthKey, toAppDateKey } from "../domain/diaryDate";
 import { diaryRepository } from "../infrastructure/diaryRepository";
 import type { CreateDiaryPhotoInput, UpdateDiaryPhotoInput, UpsertDiaryEntryInput } from "./diarySchemas";
 

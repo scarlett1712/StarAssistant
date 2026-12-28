@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { HttpError, badRequest, notFound } from "@/shared/application/errors";
 import type { ApiMessageKey } from "@/shared/i18n/apiTranslator";
 import { apiErrorResponse, translateApiMessage } from "./apiError";
+import { wantsEmbeddedAvatars, withAvatarUrls } from "./avatarUrls";
 import { applyRateLimit, applyUserRateLimit, rateLimitResponse } from "./rateLimit";
 import { requireUserId } from "./requireUser";
 
@@ -28,6 +29,8 @@ interface HandlerOptions {
    * LLM calls: an address limit alone lets one account spread requests over many addresses.
    */
   userRateLimit?: RateLimitOption;
+  /** Send users' avatars as addresses instead of embedded pictures, except to the mobile app (withUser only). */
+  avatarUrls?: boolean;
 }
 
 /** Return a 429 response when the client address exceeds the limit, otherwise null. */
@@ -69,7 +72,8 @@ export function withUser(handler: AuthedHandler, options: HandlerOptions = {}) {
     const userLimited = await checkUserRateLimit(auth.userId, options.userRateLimit);
     if (userLimited) return userLimited;
     try {
-      return toResponse(await handler(req, auth.userId));
+      const data = await handler(req, auth.userId);
+      return toResponse(options.avatarUrls && !wantsEmbeddedAvatars(req) ? withAvatarUrls(data) : data);
     } catch (error) {
       return errorResponse(error, options.errorCode);
     }

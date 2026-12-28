@@ -3,11 +3,11 @@ import {
   formatShortCurrencyTag,
   isValidDateKey,
   isValidMonthKey,
-  parseImageDataUrl,
   toAppDateKey,
   toAppMonthKey,
   toLocalDateKey,
 } from "./diaryDate";
+import { parseImageDataUrl } from "@/shared/domain/imageDataUrl";
 
 describe("diaryDate", () => {
   it("validates date and month keys", () => {

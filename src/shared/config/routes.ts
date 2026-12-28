@@ -90,6 +90,10 @@ export const ASSETS = {
 /** URL of one diary photo's image. List endpoints omit the base64 data, so <img src> points here. */
 export const diaryPhotoImageUrl = (id: string) => `${API_ROUTES.diary.photos}/${encodeURIComponent(id)}/image`;
 
+/** URL of a user's avatar. The version changes with the picture, so browsers may cache each URL for good. */
+export const userAvatarUrl = (userId: string, version: string) =>
+  `/api/users/${encodeURIComponent(userId)}/avatar?v=${encodeURIComponent(version)}`;
+
 export type QueryValue = string | number | boolean | null | undefined;
 
 /**

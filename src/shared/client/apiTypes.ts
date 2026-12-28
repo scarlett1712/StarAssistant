@@ -11,7 +11,7 @@ export type ProfileResponse = {
   age: number | null;
   activityLevel: string | null;
   dailyCalories: number | null;
-  /** The user's avatar, as a data URL. */
+  /** Address of the user's avatar. */
   image?: string | null;
 };
 

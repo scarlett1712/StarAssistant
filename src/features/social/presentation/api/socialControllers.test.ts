@@ -115,6 +115,14 @@ describe("conversations", () => {
     expect(data[0]).not.toHaveProperty("messages");
   });
 
+  it("thay ảnh đại diện nhúng bằng địa chỉ ảnh", async () => {
+    vi.mocked(conversationRepository.findUserConversations).mockResolvedValueOnce([
+      { id: "1", type: "GROUP", updatedAt: at(1), members: [{ userId: "b", lastReadAt: null, user: { id: "b", image: "data:image/jpeg;base64,/9j/" } }], messages: [] },
+    ] as never);
+    const { data } = await send(getConversations, "conversations");
+    expect(data[0].members[0].user.image).toMatch(/^\/api\/users\/b\/avatar\?v=/);
+  });
+
   it("dùng lại cuộc trò chuyện riêng đã có", async () => {
     vi.mocked(conversationRepository.findDirectConversation).mockResolvedValueOnce({ id: "old" } as never);
     expect((await send(postConversation, "conversations", { type: "DIRECT", memberIds: ["b"] })).data).toEqual({ id: "old" });

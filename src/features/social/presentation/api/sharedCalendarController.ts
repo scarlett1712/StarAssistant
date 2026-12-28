@@ -23,10 +23,11 @@ export const putShareRule = withUser(async (req, userId) =>
   setCalendarShareRule(userId, calendarShareRuleSchema.parse(await readJson(req))),
 );
 
-export const getInvites = withUser((_req, userId) => listEventInvites(userId));
+export const getInvites = withUser((_req, userId) => listEventInvites(userId), { avatarUrls: true });
 
-export const postInvites = withUser(async (req, userId) =>
-  inviteToEvent(userId, inviteToEventSchema.parse(await readJson(req))),
+export const postInvites = withUser(
+  async (req, userId) => inviteToEvent(userId, inviteToEventSchema.parse(await readJson(req))),
+  { avatarUrls: true },
 );
 
 export const patchInvite = withUser(async (req, userId) =>

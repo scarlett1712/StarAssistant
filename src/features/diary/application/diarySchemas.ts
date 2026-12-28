@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { isValidDateKey, parseImageDataUrl } from "../domain/diaryDate";
+import { parseImageDataUrl } from "@/shared/domain/imageDataUrl";
+import { isValidDateKey } from "../domain/diaryDate";
 
 const MAX_IMAGE_DATA_LENGTH = 2_000_000;
 

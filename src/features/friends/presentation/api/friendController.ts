@@ -8,7 +8,7 @@ import {
   sendFriendRequest,
 } from "../../application/friendUseCases";
 
-export const GET = withUser((_req, userId) => listFriends(userId));
+export const GET = withUser((_req, userId) => listFriends(userId), { avatarUrls: true });
 
 export const POST = withUser(async (req, userId) => {
   const { targetUserId } = sendFriendRequestSchema.parse(await readJson(req));
@@ -28,5 +28,5 @@ export const DELETE = withUser((req, userId) => {
 
 export const searchFriends = withUser(
   (req, userId) => searchUsers(userId, new URL(req.url).searchParams.get("q") ?? ""),
-  { userRateLimit: { keyPrefix: "friends-search", limit: 30, windowMs: 60_000 } },
+  { avatarUrls: true, userRateLimit: { keyPrefix: "friends-search", limit: 30, windowMs: 60_000 } },
 );
