@@ -1,5 +1,11 @@
 const IMAGE_PREFIX = "[[IMG:";
 const IMAGE_SUFFIX = "]]";
+const EMBEDDED_IMAGE_RE = /^data:image\/(?:jpeg|png|webp);base64,/;
+const URL_IMAGE_RE = /^\/api\/conversations\/[^/\s]+\/messages\/[^/\s]+\/image$/;
+
+/** Cached URL serving the binary image for one chat message. */
+export const chatImageUrl = (conversationId: string, messageId: string) =>
+  `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/image`;
 
 /** Encode an optional validated image data URL together with a caption into Message.content. */
 export function encodeChatImage(content: string, imageDataUrl?: string | null): string {
@@ -8,15 +14,28 @@ export function encodeChatImage(content: string, imageDataUrl?: string | null): 
   return trimmed ? `${IMAGE_PREFIX}${imageDataUrl}${IMAGE_SUFFIX}\n${trimmed}` : `${IMAGE_PREFIX}${imageDataUrl}${IMAGE_SUFFIX}`;
 }
 
-/** Split a Message.content string into an optional image data URL and text caption. */
+/** Split a Message.content string into an optional image URL (data URL or cached API URL) and text caption. */
 export function splitChatImage(content: string): { imageDataUrl: string | null; text: string } {
-  if (!content.startsWith(IMAGE_PREFIX)) return { imageDataUrl: null, text: content };
+  if (typeof content !== "string" || !content.startsWith(IMAGE_PREFIX)) {
+    return { imageDataUrl: null, text: content };
+  }
   const end = content.indexOf(IMAGE_SUFFIX, IMAGE_PREFIX.length);
   if (end === -1) return { imageDataUrl: null, text: content };
-  const url = content.slice(IMAGE_PREFIX.length, end);
-  if (!/^data:image\/(?:jpeg|png|webp);base64,/.test(url)) return { imageDataUrl: null, text: content };
+  const src = content.slice(IMAGE_PREFIX.length, end);
+  if (!EMBEDDED_IMAGE_RE.test(src) && !URL_IMAGE_RE.test(src)) return { imageDataUrl: null, text: content };
   const rest = content.slice(end + IMAGE_SUFFIX.length).replace(/^\n/, "");
-  return { imageDataUrl: url, text: rest };
+  return { imageDataUrl: src, text: rest };
+}
+
+/** Replace an embedded base64 chat image in a message with its cached URL so JSON and Realtime stay small. */
+export function replaceChatImageWithUrl<T extends { id: string; conversationId: string; content: string }>(
+  message: T,
+): T {
+  const { imageDataUrl, text } = splitChatImage(message.content);
+  if (!imageDataUrl || !EMBEDDED_IMAGE_RE.test(imageDataUrl)) return message;
+  const url = chatImageUrl(message.conversationId, message.id);
+  const content = text ? `${IMAGE_PREFIX}${url}${IMAGE_SUFFIX}\n${text}` : `${IMAGE_PREFIX}${url}${IMAGE_SUFFIX}`;
+  return { ...message, content };
 }
 
 /** Human-readable preview for conversation lists and push notifications. */

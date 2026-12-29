@@ -1,4 +1,6 @@
+import { wantsEmbeddedAvatars } from "@/shared/presentation/avatarUrls";
 import { readJson, withUser } from "@/shared/presentation/http";
+import { replaceChatImageWithUrl } from "../../domain/chatImage";
 import {
   createConversation,
   listConversations,
@@ -18,9 +20,10 @@ export const postConversation = withUser(
 );
 
 export const getMessages = withUser(
-  (req, userId) => {
+  async (req, userId) => {
     const range = messageRangeSchema.parse(Object.fromEntries(new URL(req.url).searchParams));
-    return readMessages(pathParamAfter(req.url, "conversations"), userId, range);
+    const messages = await readMessages(pathParamAfter(req.url, "conversations"), userId, range);
+    return wantsEmbeddedAvatars(req) ? messages : messages.map(replaceChatImageWithUrl);
   },
   { avatarUrls: true },
 );
@@ -33,7 +36,9 @@ export const postMessage = withUser(async (req, userId) => {
     await requireConversationMember(conversationId, userId);
     throw input.error;
   }
-  return sendMessage(conversationId, userId, input.data);
+  const result = await sendMessage(conversationId, userId, input.data);
+  if (wantsEmbeddedAvatars(req)) return result;
+  return { ...result, message: replaceChatImageWithUrl(result.message) };
 }, { avatarUrls: true });
 
 export const postRead = withUser(async (req, userId) =>

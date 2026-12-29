@@ -265,4 +265,11 @@ export const conversationRepository = {
       include: messageInclude,
     });
   },
+
+  findMessageContent(conversationId: string, messageId: string) {
+    return db.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true, content: true },
+    });
+  },
 };

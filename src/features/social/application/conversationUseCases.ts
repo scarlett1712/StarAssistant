@@ -8,7 +8,7 @@ import { sendUserEvent } from "@/shared/infrastructure/userEvents";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
 import { parseImageDataUrl } from "@/shared/domain/imageDataUrl";
 import { conversationChannel } from "../domain/conversationChannel";
-import { encodeChatImage, previewChatMessage } from "../domain/chatImage";
+import { encodeChatImage, previewChatMessage, replaceChatImageWithUrl, splitChatImage } from "../domain/chatImage";
 import { byLatestActivity, uniqueDirectConversations, unreadCount } from "../domain/conversationList";
 import { conversationRepository, type NewMessage } from "../infrastructure/conversationRepository";
 import { generateGroupChatReply } from "./groupChatAssistant";
@@ -88,6 +88,19 @@ export async function readMessages(conversationId: string, userId: string, { aft
 export async function markRead(conversationId: string, userId: string, seq: number) {
   await conversationRepository.markRead(conversationId, userId, seq);
   return { ok: true };
+}
+
+/** Decode and return the binary image attached to a chat message for a conversation member. */
+export async function getMessageImage(conversationId: string, messageId: string, userId: string) {
+  const [, row] = await Promise.all([
+    requireConversationMember(conversationId, userId),
+    conversationRepository.findMessageContent(conversationId, messageId),
+  ]);
+  if (!row) throw notFound("common.notFound");
+  const { imageDataUrl } = splitChatImage(row.content);
+  const image = imageDataUrl ? parseImageDataUrl(imageDataUrl) : null;
+  if (!image) throw notFound("common.notFound");
+  return image;
 }
 
 /** Broadcast an ephemeral typing indicator to the other members of the conversation. */
@@ -170,9 +183,10 @@ type DeliveredMessage = Omit<Awaited<ReturnType<typeof conversationRepository.cr
 
 /** Send a message to every member's own channel, including the sender's, for their other devices. */
 function deliverMessage(message: DeliveredMessage, memberIds: string[]) {
-  // Leave out the 22 KB picture. Every member already has it with the list of members.
+  // Leave out the 22 KB picture and replace embedded chat images with their cached URL.
   const { id, name, username } = message.sender ?? {};
-  const payload = { message: { ...message, sender: id ? { id, name, username } : null } };
+  const lightMessage = replaceChatImageWithUrl(message);
+  const payload = { message: { ...lightMessage, sender: id ? { id, name, username } : null } };
   return sendUserEvent(memberIds, USER_EVENTS.newMessage, payload, [
     // The website no longer listens to this shared channel. It remains for the mobile app.
     { topic: conversationChannel(message.conversationId), event: USER_EVENTS.newMessage, payload: { message } },
