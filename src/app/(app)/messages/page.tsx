@@ -112,6 +112,8 @@ export default function MessagesPage() {
   const scrollTopRef = useRef(0);
   /** Height of the message list before older messages were added above. */
   const heightBeforeOlderRef = useRef<number | null>(null);
+  /** Conversation ID that has already been jumped to the bottom on open. */
+  const snappedConvIdRef = useRef<string | null>(null);
   const { messages, receive, send, resend, hasOlder, loadOlder, loadingOlder, assistantThinking, isLive } =
     useConversationMessages(selectedId, myUserId);
 
@@ -205,12 +207,22 @@ export default function MessagesPage() {
     });
   }, [knownIds, myUserId, receive, loadConvs, loadExpenses]);
 
-  // Follow the conversation when something is added at the end, but not when older messages are added above.
+  // Jump straight to the bottom when opening a conversation; only smooth-scroll for new messages after that.
   const lastId = messages.at(-1)?.id;
   const hasTyping = typingUserIds.length > 0;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!selectedId || !list) return;
+    if (heightBeforeOlderRef.current !== null) return;
+    if (snappedConvIdRef.current !== selectedId) {
+      if (messages.length === 0) return;
+      list.scrollTop = list.scrollHeight;
+      scrollTopRef.current = list.scrollTop;
+      snappedConvIdRef.current = selectedId;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [lastId, assistantThinking, hasTyping]);
+  }, [selectedId, messages.length, lastId, assistantThinking, hasTyping]);
 
   // Clear typing indicator when switching conversations.
   useEffect(() => {
