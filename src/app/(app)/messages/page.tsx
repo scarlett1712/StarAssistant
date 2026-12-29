@@ -91,6 +91,7 @@ export default function MessagesPage() {
   const [typingUserIds, setTypingUserIds] = useState<string[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const lastTypingSentRef = useRef(0);
   const typingTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
@@ -281,6 +282,7 @@ export default function MessagesPage() {
     // Clear the input at once and never lock the buttons. A message that fails stays on screen with a retry button.
     setText("");
     setPendingImage(null);
+    if (composerRef.current) composerRef.current.style.height = "auto";
     const createdAt = new Date().toISOString();
     const preview = imageDataUrl ? (content ? `📷 ${content}` : "📷 Hình ảnh") : content;
     setConversations((prev) =>
@@ -553,7 +555,7 @@ export default function MessagesPage() {
                     return (
                       <div
                         key={m.id}
-                        className={`max-w-[82%] flex items-end gap-2 ${isMine ? "self-end flex-row-reverse" : "self-start"}`}
+                        className={`max-w-[75%] min-w-0 flex items-end gap-2 ${isMine ? "self-end flex-row-reverse" : "self-start"}`}
                       >
                         {!isMine && (
                           <span className="h-7 w-7 rounded-full bg-primary/10 text-primary text-2xs font-black flex items-center justify-center shrink-0 overflow-hidden mb-0.5">
@@ -565,12 +567,12 @@ export default function MessagesPage() {
                             )}
                           </span>
                         )}
-                        <div className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
+                        <div className={`min-w-0 max-w-full flex flex-col ${isMine ? "items-end" : "items-start"}`}>
                           {!isMine && (
                             <div className="text-2xs font-black text-primary mb-0.5 px-1">{displayName}</div>
                           )}
                           <div
-                            className={`rounded-2xl overflow-hidden ${imageDataUrl && !caption ? "p-1" : "px-3.5 py-2"} text-sm whitespace-pre-line ${
+                            className={`max-w-full rounded-2xl overflow-hidden break-words [overflow-wrap:anywhere] ${imageDataUrl && !caption ? "p-1" : "px-3.5 py-2"} text-sm whitespace-pre-wrap ${
                               isMine
                                 ? `bg-primary text-white rounded-br-sm ${m.status === "sending" ? "opacity-80" : ""}`
                                 : isAi
@@ -664,7 +666,7 @@ export default function MessagesPage() {
               )}
 
               {/* 16px (text-base) on mobile prevents iOS Safari auto-zoom on focus */}
-              <div className="flex gap-2 mt-3 pt-3 border-t border-purple-50 items-center">
+              <div className="flex gap-2 mt-3 pt-3 border-t border-purple-50 items-end">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -678,11 +680,17 @@ export default function MessagesPage() {
                   onClick={() => fileInputRef.current?.click()}
                   icon={<ImagePlus className="h-4 w-4" />}
                   aria-label="Gửi ảnh"
+                  className="shrink-0"
                 />
-                <TextInput
+                <textarea
+                  ref={composerRef}
+                  rows={1}
                   value={text}
                   onChange={(e) => {
                     setText(e.target.value);
+                    const el = e.currentTarget;
+                    el.style.height = "auto";
+                    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
                     if (e.target.value.trim()) notifyTyping();
                   }}
                   onPaste={(e) => {
@@ -699,15 +707,21 @@ export default function MessagesPage() {
                       }
                     }
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend(false);
+                    }
+                  }}
                   placeholder="Nhắn tin... (gõ @Star để hỏi AI)"
-                  onKeyDown={(e) => e.key === "Enter" && handleSend(false)}
-                  className="text-base sm:text-sm"
+                  className="flex-1 min-w-0 max-h-28 overflow-y-auto resize-none rounded-2xl border border-purple-100 bg-gray-50 px-3.5 py-2 text-base sm:text-sm leading-5 text-gray-900 placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none break-words [overflow-wrap:anywhere]"
                 />
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={() => handleSend(true)}
                   icon={<Sparkles className="h-4 w-4" />}
+                  className="shrink-0"
                 >
                   Star
                 </Button>
@@ -715,6 +729,7 @@ export default function MessagesPage() {
                   size="sm"
                   onClick={() => handleSend(false)}
                   icon={<Send className="h-4 w-4" />}
+                  className="shrink-0"
                 />
               </div>
             </>
