@@ -11,6 +11,14 @@ const POLLING_REFRESH_MS = 30_000;
 const LIVE_REFRESH_MS = 5 * 60_000;
 /** Several messages in a row cause one refresh, and a message read right away is no longer counted. */
 const EVENT_DELAY_MS = 1_500;
+const BADGE_CHANGED_EVENT = "star:friend-badge-changed";
+
+/** Tell the sidebar Friends badge to refresh immediately (e.g. after reading a chat or answering a request). */
+export function notifyFriendBadgeChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(BADGE_CHANGED_EVENT));
+  }
+}
 
 /**
  * The number on the Friends link. Live events refresh it, and so does entering or leaving Friends or Messages, because
@@ -53,10 +61,13 @@ export function useFriendBadge(pathname: string): number {
       },
       [USER_EVENTS.badgeChanged]: refreshSoon,
     });
+    const onLocalChange = () => refreshSoon();
+    window.addEventListener(BADGE_CHANGED_EVENT, onLocalChange);
     return () => {
       active = false;
       clearInterval(timer);
       clearTimeout(delayed);
+      window.removeEventListener(BADGE_CHANGED_EVENT, onLocalChange);
       unsubscribe();
     };
   }, [socialPage, isLive]);

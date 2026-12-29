@@ -3,6 +3,7 @@ import { apiRequest } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
 import { useIsLive } from "@/shared/client/userEvents";
 import { API_ROUTES } from "@/shared/config/routes";
+import { notifyFriendBadgeChanged } from "@/shared/ui/layout/hooks/useFriendBadge";
 import { encodeChatImage, splitChatImage } from "../../domain/chatImage";
 import { isSaved, lastSeqWithoutGap, mergeMessages, newClientId, newestSeq, type ChatMsg } from "../chatMessages";
 
@@ -73,7 +74,11 @@ export function useConversationMessages(conversationId: string | null, myUserId:
           mergeMessages(restart ? shown.filter((message) => !isSaved(message) || message.seq >= firstArrived) : shown, arrived),
         );
         // The server marks what it returned as read.
-        readRef.current.set(id, Math.max(readRef.current.get(id) ?? 0, newestSeq(arrived)));
+        const newestArrived = newestSeq(arrived);
+        if (newestArrived > (readRef.current.get(id) ?? 0)) {
+          readRef.current.set(id, newestArrived);
+          notifyFriendBadgeChanged();
+        }
       } while (state.again);
     } catch {
       // The next refresh tries again.
@@ -125,9 +130,11 @@ export function useConversationMessages(conversationId: string | null, myUserId:
       timer = setTimeout(() => {
         if ((readRef.current.get(conversationId) ?? 0) >= newestNumber) return;
         readRef.current.set(conversationId, newestNumber);
-        apiRequest(`${API_ROUTES.conversations}/${conversationId}/read`, { method: "POST", body: { seq: newestNumber } }).catch(() => {
-          readRef.current.delete(conversationId);
-        });
+        apiRequest(`${API_ROUTES.conversations}/${conversationId}/read`, { method: "POST", body: { seq: newestNumber } })
+          .then(() => notifyFriendBadgeChanged())
+          .catch(() => {
+            readRef.current.delete(conversationId);
+          });
       }, READ_DELAY_MS);
     };
     report();
