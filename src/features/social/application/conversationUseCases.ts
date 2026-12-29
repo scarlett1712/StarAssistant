@@ -6,7 +6,9 @@ import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
 import { checkSharedRateLimit } from "@/shared/infrastructure/sharedRateLimiter";
 import { sendUserEvent } from "@/shared/infrastructure/userEvents";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
+import { parseImageDataUrl } from "@/shared/domain/imageDataUrl";
 import { conversationChannel } from "../domain/conversationChannel";
+import { encodeChatImage, previewChatMessage } from "../domain/chatImage";
 import { byLatestActivity, uniqueDirectConversations, unreadCount } from "../domain/conversationList";
 import { conversationRepository, type NewMessage } from "../infrastructure/conversationRepository";
 import { generateGroupChatReply } from "./groupChatAssistant";
@@ -88,15 +90,34 @@ export async function markRead(conversationId: string, userId: string, seq: numb
   return { ok: true };
 }
 
+/** Broadcast an ephemeral typing indicator to the other members of the conversation. */
+export async function announceTyping(conversationId: string, userId: string) {
+  await requireConversationMember(conversationId, userId);
+  const members = await conversationRepository.listConversationMembers(conversationId);
+  const recipientIds = members.map((member) => member.userId).filter((id) => id !== userId);
+  if (recipientIds.length > 0) {
+    finishInBackground(
+      sendUserEvent(recipientIds, USER_EVENTS.typing, { conversationId, userId }, [
+        { topic: conversationChannel(conversationId), event: USER_EVENTS.typing, payload: { conversationId, userId } },
+      ]),
+    );
+  }
+  return { ok: true };
+}
+
 /**
  * Save a member's message. Delivery to the other members happens after the response, and so does the assistant's answer
  * when it is asked or mentioned (@star): it arrives like any other message.
  */
 export async function sendMessage(conversationId: string, userId: string, input: SendMessageInput) {
+  if (input.imageDataUrl && !parseImageDataUrl(input.imageDataUrl)) {
+    throw badRequest("common.invalidData");
+  }
+  const encodedContent = encodeChatImage(input.content, input.imageDataUrl);
   const saved = await saveMessage({
     conversationId,
     senderId: userId,
-    content: input.content,
+    content: encodedContent,
     replyToPhotoId: input.replyToPhotoId ?? null,
     clientId: input.clientId ?? null,
   });
@@ -160,7 +181,7 @@ function deliverMessage(message: DeliveredMessage, memberIds: string[]) {
 
 async function pushToOtherMembers(message: DeliveredMessage, memberIds: string[]) {
   const { content, conversationId, sender } = message;
-  const body = content.length > PUSH_PREVIEW_LENGTH ? `${content.slice(0, PUSH_PREVIEW_LENGTH)}…` : content;
+  const body = previewChatMessage(content, PUSH_PREVIEW_LENGTH);
   // One member's failed push must not stop the others.
   await Promise.allSettled(
     memberIds

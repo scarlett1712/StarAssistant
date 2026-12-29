@@ -3,6 +3,7 @@ import { apiRequest } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
 import { useIsLive } from "@/shared/client/userEvents";
 import { API_ROUTES } from "@/shared/config/routes";
+import { encodeChatImage, splitChatImage } from "../../domain/chatImage";
 import { isSaved, lastSeqWithoutGap, mergeMessages, newClientId, newestSeq, type ChatMsg } from "../chatMessages";
 
 /** Without a live connection, new messages are found only by asking. */
@@ -145,15 +146,16 @@ export function useConversationMessages(conversationId: string | null, myUserId:
 
   /** Send, or send again, a message that is already shown. Throws when it could not be sent. */
   const deliver = async (message: ChatMsg) => {
-    const { conversationId: id, clientId, content, askAi } = message;
+    const { conversationId: id, clientId, content, askAi, imageDataUrl } = message;
     const setStatus = (status: ChatMsg["status"]) =>
       update(id, (shown) => shown.map((entry) => (!isSaved(entry) && entry.clientId === clientId ? { ...entry, status } : entry)));
     setStatus("sending");
     if (askAi) setQuestion({ conversationId: id, afterSeq: newestSeq(threadsRef.current[id] ?? []) });
     try {
+      const caption = imageDataUrl ? splitChatImage(content).text : content;
       const { message: sent } = await apiRequest<{ message: ChatMsg }>(messagesUrl(id), {
         method: "POST",
-        body: { content, askAi, clientId },
+        body: { content: caption, imageDataUrl: imageDataUrl ?? undefined, askAi, clientId },
       });
       receive(sent);
     } catch (error) {
@@ -163,7 +165,7 @@ export function useConversationMessages(conversationId: string | null, myUserId:
     }
   };
 
-  const send = (content: string, askAi: boolean) => {
+  const send = (content: string, askAi: boolean, imageDataUrl?: string | null) => {
     if (!conversationId) return Promise.resolve();
     const clientId = newClientId();
     const message: ChatMsg = {
@@ -172,7 +174,8 @@ export function useConversationMessages(conversationId: string | null, myUserId:
       conversationId,
       senderId: myUserId,
       senderType: "USER",
-      content,
+      content: encodeChatImage(content, imageDataUrl),
+      imageDataUrl: imageDataUrl ?? null,
       createdAt: new Date().toISOString(),
       askAi: askAi || ASSISTANT_MENTION.test(content),
       status: "sending",

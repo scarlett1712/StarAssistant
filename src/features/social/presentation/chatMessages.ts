@@ -14,6 +14,8 @@ export interface ChatMsg {
   status?: "sending" | "failed";
   /** Whether a message that is not saved yet also asks the assistant, needed to send it again. */
   askAi?: boolean;
+  /** Optional raw image data URL preserved on unsent messages for retries. */
+  imageDataUrl?: string | null;
   sender?: { id: string; name: string | null; image?: string | null } | null;
 }
 

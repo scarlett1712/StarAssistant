@@ -16,6 +16,12 @@ function toDateKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+function formatTimeRange(startIso: string, endIso: string) {
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return `${fmt(startIso)}–${fmt(endIso)}`;
+}
+
 interface FriendItem {
   friendshipId: string;
   id: string;
@@ -93,6 +99,7 @@ export default function FriendsPage() {
   const [unreadConvs, setUnreadConvs] = useState(0);
   const [selectedCalFriendId, setSelectedCalFriendId] = useState<string | null>(null);
   const [calMonthDate, setCalMonthDate] = useState(() => new Date());
+  const [selectedCalDayKey, setSelectedCalDayKey] = useState<string>(() => toDateKey(new Date()));
   const [calSearch, setCalSearch] = useState("");
   const [friendEvents, setFriendEvents] = useState<SharedEvent[]>([]);
   const [friendCalLevel, setFriendCalLevel] = useState<string>("NONE");
@@ -571,29 +578,87 @@ export default function FriendsPage() {
                       {monthDays.map((d) => {
                         const k = toDateKey(d);
                         const dayEvents = filteredFriendEvents.filter((ev) => toDateKey(new Date(ev.startAt)) === k);
+                        const isSelected = selectedCalDayKey === k;
                         return (
-                          <div key={k} className="min-h-[68px] rounded-xl border border-purple-50 bg-purple-50/20 p-1.5 space-y-1">
+                          <button
+                            type="button"
+                            key={k}
+                            onClick={() => setSelectedCalDayKey(k)}
+                            className={`min-h-[72px] rounded-xl border p-1.5 space-y-1 text-left transition ${
+                              isSelected
+                                ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                                : "border-purple-50 bg-purple-50/20 hover:bg-purple-50/40"
+                            }`}
+                          >
                             <div className="text-2xs font-black text-gray-600">{d.getDate()}</div>
-                            {dayEvents.slice(0, 3).map((ev) => (
-                              <div
-                                key={ev.id}
-                                className={`rounded-md px-1.5 py-0.5 text-2xs font-bold truncate ${
-                                  ev.visibility === "BUSY_ONLY"
-                                    ? "bg-gray-200 text-gray-500"
-                                    : "bg-primary/15 text-primary"
-                                }`}
-                                title={ev.visibility === "BUSY_ONLY" ? "Bận" : ev.title}
-                              >
-                                {ev.visibility === "BUSY_ONLY" ? "Bận" : ev.title}
-                              </div>
-                            ))}
+                            {dayEvents.slice(0, 3).map((ev) => {
+                              const label =
+                                ev.visibility === "BUSY_ONLY"
+                                  ? `${formatTimeRange(ev.startAt, ev.endAt)} Bận`
+                                  : ev.title;
+                              return (
+                                <div
+                                  key={ev.id}
+                                  className={`rounded-md px-1.5 py-0.5 text-2xs font-bold truncate ${
+                                    ev.visibility === "BUSY_ONLY"
+                                      ? "bg-gray-200 text-gray-600"
+                                      : "bg-primary/15 text-primary"
+                                  }`}
+                                  title={label}
+                                >
+                                  {label}
+                                </div>
+                              );
+                            })}
                             {dayEvents.length > 3 && (
                               <div className="text-2xs font-bold text-gray-400">+{dayEvents.length - 3}</div>
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
+
+                    {(() => {
+                      const dayList = filteredFriendEvents.filter(
+                        (ev) => toDateKey(new Date(ev.startAt)) === selectedCalDayKey,
+                      );
+                      return (
+                        <div className="rounded-2xl bg-purple-50/40 border border-purple-50 p-4 space-y-2">
+                          <div className="text-xs font-black text-purple-950">
+                            Khung giờ ngày {selectedCalDayKey}
+                          </div>
+                          {dayList.length === 0 ? (
+                            <div className="text-xs text-gray-400">Rảnh cả ngày</div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {dayList.map((ev) => (
+                                <div
+                                  key={ev.id}
+                                  className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2 border border-purple-50"
+                                >
+                                  <span
+                                    className={`text-xs font-bold ${
+                                      ev.visibility === "BUSY_ONLY" ? "text-gray-600" : "text-purple-950"
+                                    }`}
+                                  >
+                                    {ev.visibility === "BUSY_ONLY" ? "Bận" : ev.title}
+                                  </span>
+                                  <span
+                                    className={`text-2xs font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                                      ev.visibility === "BUSY_ONLY"
+                                        ? "bg-gray-200 text-gray-600"
+                                        : "bg-primary/15 text-primary"
+                                    }`}
+                                  >
+                                    {formatTimeRange(ev.startAt, ev.endAt)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </>
                 )}
               </>

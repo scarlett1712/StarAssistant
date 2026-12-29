@@ -5,7 +5,8 @@ import { USER_EVENTS } from "@/shared/config/userEvents";
 import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
 import { sendUserEvent } from "@/shared/infrastructure/userEvents";
 import { sendPushToUser } from "@/shared/infrastructure/webpush";
-import { effectiveShareLevel, toSharedEvents, type ShareLevel } from "../domain/sharedEvent";
+import { generateRecurringInstances, generateRecurringTaskInstances } from "@/shared/domain/recurrence";
+import { effectiveShareLevel, mergeBusyIntervals, taskToBusyEvent, toSharedEvents, type ShareLevel } from "../domain/sharedEvent";
 import { sharedCalendarRepository } from "../infrastructure/sharedCalendarRepository";
 import type { CalendarShareRuleInput, InviteToEventInput, RespondToInviteInput } from "./socialSchemas";
 
@@ -25,18 +26,37 @@ export async function getCalendarSharing(userId: string) {
   return { outgoingRules, incomingRules, friendIds };
 }
 
-/** A friend's events, each shown as fully or as little as the friend allows. Strangers see nothing. */
+/** A friend's events (with recurring series expanded) and incomplete task busy blocks, merged when overlapping. */
 export async function getFriendCalendar(userId: string, friendId: string, range: CalendarRange, busyColor: string) {
-  // Loaded together to save two round trips. A stranger's events are discarded here and never returned.
-  const [friendIds, rule, events] = await Promise.all([
+  // Loaded together to save round trips. A stranger's events and tasks are discarded here and never returned.
+  const [friendIds, rule, rawEvents, rawTasks] = await Promise.all([
     getAcceptedFriendIds(userId),
     sharedCalendarRepository.getCalendarShareRule(friendId, userId),
     sharedCalendarRepository.findSharedCalendarEvents(friendId, range.start, range.end),
+    sharedCalendarRepository.findBusyTasks(friendId, range.start, range.end),
   ]);
   if (!friendIds.includes(friendId)) return { level: "NONE" as const, events: [] };
 
   const level: ShareLevel = rule?.level ?? "NONE";
-  return { level, events: toSharedEvents(events, (event) => effectiveShareLevel(event.visibility, level), busyColor) };
+  const expandedEvents = rawEvents
+    .flatMap((event) => generateRecurringInstances(event, range.start, range.end))
+    .filter((event) => event.startAt <= range.end && event.endAt >= range.start);
+  const sharedEvents = toSharedEvents(
+    expandedEvents,
+    (event) => effectiveShareLevel(event.visibility, level),
+    busyColor,
+  );
+
+  // Include incomplete tasks as busy blocks whenever the friend shares their calendar.
+  const taskBusyBlocks =
+    level === "NONE"
+      ? []
+      : rawTasks
+          .flatMap((task) => generateRecurringTaskInstances(task, range.start, range.end))
+          .filter((task) => !task.completed && task.dueAt && task.dueAt >= range.start && task.dueAt <= range.end)
+          .map((task) => taskToBusyEvent({ id: task.id, dueAt: new Date(task.dueAt!) }, busyColor));
+
+  return { level, events: mergeBusyIntervals([...sharedEvents, ...taskBusyBlocks], busyColor) };
 }
 
 /** Choose how much of the user's calendar a friend may see. */
@@ -65,15 +85,18 @@ export async function inviteToEvent(userId: string, input: InviteToEventInput) {
 
   const participants = await sharedCalendarRepository.createEventInvites(event.id, inviteeIds);
   finishInBackground(sendUserEvent(inviteeIds, USER_EVENTS.badgeChanged));
-  for (const inviteeId of inviteeIds) {
-    // Not awaited: a slow push service must not delay the response.
-    sendPushToUser(inviteeId, {
-      title: "Lời mời lịch chung mới",
-      body: `Bạn được mời tham gia "${event.title}"`,
-      tag: `cal-invite-${event.id}`,
-      data: { url: ROUTES.friends },
-    }).catch(() => undefined);
-  }
+  finishInBackground(
+    Promise.allSettled(
+      inviteeIds.map((inviteeId) =>
+        sendPushToUser(inviteeId, {
+          title: "Lời mời lịch chung mới",
+          body: `Bạn được mời tham gia "${event.title}"`,
+          tag: `cal-invite-${event.id}`,
+          data: { url: ROUTES.friends },
+        }),
+      ),
+    ),
+  );
   return participants;
 }
 

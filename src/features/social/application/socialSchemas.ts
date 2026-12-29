@@ -11,13 +11,18 @@ export const createConversationSchema = z.object({
 });
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
 
-export const sendMessageSchema = z.object({
-  content: z.string().trim().min(1).max(2000),
-  replyToPhotoId: id.optional().nullable(),
-  askAi: z.boolean().optional(),
-  /** Chosen by the device. Sending the same one again returns the saved message instead of adding another. */
-  clientId: z.string().min(1).max(64).optional(),
-});
+export const sendMessageSchema = z
+  .object({
+    content: z.string().trim().max(2000).default(""),
+    imageDataUrl: z.string().max(2_000_000).optional().nullable(),
+    replyToPhotoId: id.optional().nullable(),
+    askAi: z.boolean().optional(),
+    /** Chosen by the device. Sending the same one again returns the saved message instead of adding another. */
+    clientId: z.string().min(1).max(64).optional(),
+  })
+  .refine((data) => data.content.length > 0 || Boolean(data.imageDataUrl), {
+    message: "common.invalidData",
+  });
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 
 const seq = z.coerce.number().int().min(0).max(2_147_483_647);

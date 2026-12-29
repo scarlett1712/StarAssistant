@@ -46,6 +46,7 @@ vi.mock("../../infrastructure/sharedCalendarRepository", () => ({
     getCalendarShareRule: vi.fn(async () => null),
     upsertCalendarShareRule: vi.fn(async () => ({ id: "rule" })),
     findSharedCalendarEvents: vi.fn(async () => []),
+    findBusyTasks: vi.fn(async () => []),
     findEventInvites: vi.fn(async () => []),
     countPendingEventInvites: vi.fn(async () => 0),
     findOwnedEvent: vi.fn(async () => ({ id: "event", title: "Họp" })),
@@ -309,7 +310,7 @@ describe("shared calendar", () => {
     vi.mocked(sharedCalendarRepository.findSharedCalendarEvents).mockResolvedValueOnce([calendarEvent("DEFAULT"), calendarEvent("FULL")] as never);
     const { data } = await send(getFriendsCalendar, "calendar/friends?friendId=b&start=2026-12-01T00:00:00Z&end=2026-12-31T00:00:00Z");
     expect(data.level).toBe("BUSY_ONLY");
-    expect(data.events.map((e: { title: string }) => e.title)).toEqual(["Bận", "Khám bệnh"]);
+    expect(data.events.map((e: { title: string }) => e.title).sort()).toEqual(["Bận", "Khám bệnh"]);
     expect(sharedCalendarRepository.findSharedCalendarEvents).toHaveBeenCalledWith("b", new Date("2026-12-01T00:00:00Z"), new Date("2026-12-31T00:00:00Z"));
   });
 

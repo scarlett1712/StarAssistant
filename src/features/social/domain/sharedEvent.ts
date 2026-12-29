@@ -14,6 +14,7 @@ export interface ShareableEvent {
 }
 
 const BUSY_TITLE = "Bận";
+const DEFAULT_TASK_DURATION_MS = 60 * 60 * 1000;
 
 /** The event's own visibility wins. Otherwise the level the owner granted this viewer applies. */
 export function effectiveShareLevel(visibility: EventVisibility, grantedLevel: ShareLevel): ShareLevel {
@@ -46,4 +47,53 @@ export function toSharedEvents(
   busyColor: string,
 ): SharedEvent[] {
   return events.flatMap((event) => toSharedEvent(event, levelOf(event), busyColor) ?? []);
+}
+
+/** Convert an incomplete task with a due date into a masked busy block (1 hour by default). */
+export function taskToBusyEvent(task: { id: string; dueAt: Date }, busyColor: string): SharedEvent {
+  const startAt = new Date(task.dueAt);
+  const endAt = new Date(startAt.getTime() + DEFAULT_TASK_DURATION_MS);
+  return {
+    id: `busy-task-${task.id}`,
+    startAt,
+    endAt,
+    allDay: false,
+    title: BUSY_TITLE,
+    description: null,
+    color: busyColor,
+    visibility: "BUSY_ONLY",
+  };
+}
+
+/**
+ * Merge overlapping or back-to-back BUSY_ONLY blocks into single continuous blocks.
+ * FULL events are preserved unchanged and both groups are returned sorted by startAt.
+ */
+export function mergeBusyIntervals(events: readonly SharedEvent[], busyColor: string): SharedEvent[] {
+  const full: SharedEvent[] = [];
+  const busy: SharedEvent[] = [];
+  for (const event of events) {
+    if (event.visibility === "BUSY_ONLY") busy.push(event);
+    else full.push(event);
+  }
+  if (busy.length <= 1) {
+    return [...full, ...busy].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  }
+
+  busy.sort((a, b) => a.startAt.getTime() - b.startAt.getTime() || a.endAt.getTime() - b.endAt.getTime());
+  const merged: SharedEvent[] = [];
+  for (const next of busy) {
+    const prev = merged.at(-1);
+    if (prev && next.startAt.getTime() <= prev.endAt.getTime()) {
+      prev.endAt = new Date(Math.max(prev.endAt.getTime(), next.endAt.getTime()));
+      prev.allDay = prev.allDay || next.allDay;
+      prev.title = BUSY_TITLE;
+      prev.description = null;
+      prev.color = busyColor;
+    } else {
+      merged.push({ ...next, startAt: new Date(next.startAt), endAt: new Date(next.endAt) });
+    }
+  }
+
+  return [...full, ...merged].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
 }

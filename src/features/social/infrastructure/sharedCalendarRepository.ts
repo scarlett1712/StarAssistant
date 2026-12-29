@@ -24,15 +24,63 @@ export const sharedCalendarRepository = {
     });
   },
 
+  /**
+   * Events that can appear in [start, end], including repeating series that started before `end` and have not
+   * ended before `start`. Series are expanded into individual occurrences afterwards.
+   */
   findSharedCalendarEvents(friendId: string, start: Date, end: Date) {
     return db.calendarEvent.findMany({
       where: {
         userId: friendId,
-        startAt: { lte: end },
-        endAt: { gte: start },
         visibility: { not: "PRIVATE" },
+        OR: [
+          {
+            AND: [
+              { OR: [{ recurrence: null }, { recurrence: "NONE" }] },
+              { startAt: { lte: end } },
+              { endAt: { gte: start } },
+            ],
+          },
+          {
+            AND: [
+              { recurrence: { not: null } },
+              { recurrence: { not: "NONE" } },
+              { startAt: { lte: end } },
+              { OR: [{ recurrenceEnd: null }, { recurrenceEnd: { gte: start } }] },
+            ],
+          },
+        ],
       },
       orderBy: { startAt: "asc" },
+    });
+  },
+
+  /** Incomplete tasks with a due date that can appear in [start, end] (including repeating series). */
+  findBusyTasks(friendId: string, start: Date, end: Date) {
+    return db.taskItem.findMany({
+      where: {
+        userId: friendId,
+        dueAt: { not: null },
+        OR: [
+          {
+            AND: [
+              { OR: [{ recurrence: null }, { recurrence: "NONE" }] },
+              { completed: false },
+              { dueAt: { gte: start, lte: end } },
+            ],
+          },
+          {
+            AND: [
+              { recurrence: { not: null } },
+              { recurrence: { not: "NONE" } },
+              { dueAt: { lte: end } },
+              { OR: [{ recurrenceEnd: null }, { recurrenceEnd: { gte: start } }] },
+            ],
+          },
+        ],
+      },
+      select: { id: true, dueAt: true, createdAt: true, completed: true, recurrence: true, recurrenceEnd: true },
+      orderBy: { dueAt: "asc" },
     });
   },
 

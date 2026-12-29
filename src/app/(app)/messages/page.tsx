@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
-import { ChevronLeft, ChevronRight, MessageCircle, Plus, Send, Sparkles, Users, Wallet } from "lucide-react";
-import { isChatMessage, type ChatMsg } from "@/features/social/presentation/chatMessages";
+import { ChevronLeft, ChevronRight, ImagePlus, MessageCircle, Plus, Send, Sparkles, Users, Wallet, X } from "lucide-react";
+import { previewChatMessage, splitChatImage } from "@/features/social/domain/chatImage";
+import { isChatMessage, isSaved, type ChatMsg } from "@/features/social/presentation/chatMessages";
 import { useConversationMessages } from "@/features/social/presentation/hooks/useConversationMessages";
 import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
@@ -15,6 +16,32 @@ import { Button, TextInput, useToast } from "@/shared/ui/components";
 
 /** Scrolling this close to the top loads older messages. */
 const LOAD_OLDER_WITHIN_PX = 60;
+const TYPING_THROTTLE_MS = 2_500;
+const TYPING_TIMEOUT_MS = 4_000;
+const MAX_CHAT_IMAGE_SIDE = 960;
+
+async function compressImageFile(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("image_load_failed"));
+    el.src = dataUrl;
+  });
+  const scale = Math.min(1, MAX_CHAT_IMAGE_SIDE / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return dataUrl;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.72);
+}
 
 interface Member {
   userId: string;
@@ -60,7 +87,12 @@ export default function MessagesPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [pendingImage, setPendingImage] = useState<string | null>(null);
+  const [typingUserIds, setTypingUserIds] = useState<string[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastTypingSentRef = useRef(0);
+  const typingTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const [showSplit, setShowSplit] = useState(false);
   const [expenseData, setExpenseData] = useState<GroupExpenseData>({ expenses: [], settlements: [] });
@@ -141,8 +173,29 @@ export default function MessagesPage() {
       [USER_EVENTS.newMessage]: (payload) => {
         const { message } = (payload ?? {}) as { message?: unknown };
         if (!isChatMessage(message)) return;
+        if (message.senderId) {
+          const timer = typingTimersRef.current.get(message.senderId);
+          if (timer) clearTimeout(timer);
+          typingTimersRef.current.delete(message.senderId);
+          setTypingUserIds((prev) => prev.filter((id) => id !== message.senderId));
+        }
         receive(message);
         showInList(message);
+      },
+      [USER_EVENTS.typing]: (payload) => {
+        const { conversationId, userId } = (payload ?? {}) as { conversationId?: unknown; userId?: unknown };
+        if (typeof conversationId !== "string" || typeof userId !== "string") return;
+        if (conversationId !== openIdRef.current || userId === myUserId) return;
+        const prevTimer = typingTimersRef.current.get(userId);
+        if (prevTimer) clearTimeout(prevTimer);
+        setTypingUserIds((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
+        typingTimersRef.current.set(
+          userId,
+          setTimeout(() => {
+            typingTimersRef.current.delete(userId);
+            setTypingUserIds((prev) => prev.filter((id) => id !== userId));
+          }, TYPING_TIMEOUT_MS),
+        );
       },
       [USER_EVENTS.expenseUpdated]: (payload) => {
         const id = openIdRef.current;
@@ -153,9 +206,17 @@ export default function MessagesPage() {
 
   // Follow the conversation when something is added at the end, but not when older messages are added above.
   const lastId = messages.at(-1)?.id;
+  const hasTyping = typingUserIds.length > 0;
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [lastId, assistantThinking]);
+  }, [lastId, assistantThinking, hasTyping]);
+
+  // Clear typing indicator when switching conversations.
+  useEffect(() => {
+    setTypingUserIds([]);
+    typingTimersRef.current.forEach((timer) => clearTimeout(timer));
+    typingTimersRef.current.clear();
+  }, [selectedId]);
 
   // Keep the same messages in view when older ones are added above them.
   const firstId = messages[0]?.id;
@@ -193,16 +254,41 @@ export default function MessagesPage() {
     toast.error(apiErrorMessage(error, "Không gửi được tin nhắn. Bấm Gửi lại để thử lần nữa."));
   };
 
+  const notifyTyping = () => {
+    if (!selectedId) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < TYPING_THROTTLE_MS) return;
+    lastTypingSentRef.current = now;
+    apiRequest(`${API_ROUTES.conversations}/${selectedId}/typing`, { method: "POST" }).catch(() => undefined);
+  };
+
+  const handlePickImage = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file);
+      setPendingImage(compressed);
+    } catch {
+      toast.error("Không đọc được ảnh này");
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
   const handleSend = (askAi = false) => {
     const content = text.trim();
-    if (!selectedId || !content) return;
+    const imageDataUrl = pendingImage;
+    if (!selectedId || (!content && !imageDataUrl)) return;
     // Clear the input at once and never lock the buttons. A message that fails stays on screen with a retry button.
     setText("");
+    setPendingImage(null);
     const createdAt = new Date().toISOString();
+    const preview = imageDataUrl ? (content ? `📷 ${content}` : "📷 Hình ảnh") : content;
     setConversations((prev) =>
-      sortByLatest(prev.map((c) => (c.id === selectedId ? { ...c, updatedAt: createdAt, lastMessage: { content, createdAt } } : c))),
+      sortByLatest(
+        prev.map((c) => (c.id === selectedId ? { ...c, updatedAt: createdAt, lastMessage: { content: preview, createdAt } } : c)),
+      ),
     );
-    send(content, askAi).catch(reportSendError);
+    send(content, askAi, imageDataUrl).catch(reportSendError);
   };
 
   const handleCreateGroup = async () => {
@@ -359,7 +445,7 @@ export default function MessagesPage() {
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-bold text-gray-900 truncate">{label}</div>
                         {c.lastMessage && (
-                          <div className="text-xs text-gray-500 truncate mt-0.5">{c.lastMessage.content}</div>
+                          <div className="text-xs text-gray-500 truncate mt-0.5">{previewChatMessage(c.lastMessage.content)}</div>
                         )}
                       </div>
                     )}
@@ -448,54 +534,102 @@ export default function MessagesPage() {
                     {loadingOlder ? "Đang tải..." : "Xem tin cũ hơn"}
                   </button>
                 )}
-                {messages.map((m) => {
-                  const isAi = m.senderType === "AI";
-                  const isMine = !isAi && Boolean(myUserId && m.senderId === myUserId);
-                  const avatarUrl = isAi
-                    ? ASSETS.mascotIcon
-                    : m.sender?.image ||
-                      activeConv.members.find((mem) => mem.userId === m.senderId)?.user.image ||
-                      null;
-                  const displayName = isAi ? "Star AI ⭐" : m.sender?.name || "Thành viên";
+                {(() => {
+                  const lastOutgoingIndex = messages.findLastIndex(
+                    (msg) => msg.senderType !== "AI" && Boolean(myUserId && msg.senderId === myUserId),
+                  );
+                  return messages.map((m, idx) => {
+                    const isAi = m.senderType === "AI";
+                    const isMine = !isAi && Boolean(myUserId && m.senderId === myUserId);
+                    const isLastMine = isMine && idx === lastOutgoingIndex;
+                    const { imageDataUrl, text: caption } = splitChatImage(m.content);
+                    const avatarUrl = isAi
+                      ? ASSETS.mascotIcon
+                      : m.sender?.image ||
+                        activeConv.members.find((mem) => mem.userId === m.senderId)?.user.image ||
+                        null;
+                    const displayName = isAi ? "Star AI ⭐" : m.sender?.name || "Thành viên";
+                    const initial = displayName.slice(0, 1).toUpperCase();
+                    return (
+                      <div
+                        key={m.id}
+                        className={`max-w-[82%] flex items-end gap-2 ${isMine ? "self-end flex-row-reverse" : "self-start"}`}
+                      >
+                        {!isMine && (
+                          <span className="h-7 w-7 rounded-full bg-primary/10 text-primary text-2xs font-black flex items-center justify-center shrink-0 overflow-hidden mb-0.5">
+                            {avatarUrl ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img src={avatarUrl} alt={displayName} className="h-full w-full object-cover" />
+                            ) : (
+                              initial
+                            )}
+                          </span>
+                        )}
+                        <div className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
+                          {!isMine && (
+                            <div className="text-2xs font-black text-primary mb-0.5 px-1">{displayName}</div>
+                          )}
+                          <div
+                            className={`rounded-2xl overflow-hidden ${imageDataUrl && !caption ? "p-1" : "px-3.5 py-2"} text-sm whitespace-pre-line ${
+                              isMine
+                                ? `bg-primary text-white rounded-br-sm ${m.status === "sending" ? "opacity-80" : ""}`
+                                : isAi
+                                  ? "bg-purple-50 border border-purple-200 text-purple-950 rounded-bl-sm"
+                                  : "bg-gray-100 text-gray-800 rounded-bl-sm"
+                            }`}
+                          >
+                            {imageDataUrl && (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={imageDataUrl}
+                                alt="Ảnh trong cuộc trò chuyện"
+                                className={`max-h-64 rounded-xl object-cover ${caption ? "mb-2" : ""}`}
+                              />
+                            )}
+                            {caption && <div>{caption}</div>}
+                          </div>
+                          {m.status === "failed" && (
+                            <button
+                              onClick={() => resend(m).catch(reportSendError)}
+                              className="mt-0.5 px-1 text-2xs font-bold text-red-500 hover:underline"
+                            >
+                              Chưa gửi được · Gửi lại
+                            </button>
+                          )}
+                          {isMine && m.status === "sending" && (
+                            <div className="mt-0.5 px-1 text-2xs font-semibold text-gray-400">Loading...</div>
+                          )}
+                          {isLastMine && isSaved(m) && (
+                            <div className="mt-0.5 px-1 text-2xs font-semibold text-gray-400">Sent</div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+
+                {typingUserIds.map((uid) => {
+                  const member = activeConv.members.find((mem) => mem.userId === uid);
+                  const displayName = member?.user.name || member?.user.username || "Thành viên";
+                  const avatarUrl = member?.user.image || null;
                   const initial = displayName.slice(0, 1).toUpperCase();
                   return (
-                    <div
-                      key={m.id}
-                      className={`max-w-[82%] flex items-end gap-2 ${isMine ? "self-end flex-row-reverse" : "self-start"}`}
-                    >
-                      {!isMine && (
-                        <span className="h-7 w-7 rounded-full bg-primary/10 text-primary text-2xs font-black flex items-center justify-center shrink-0 overflow-hidden mb-0.5">
-                          {avatarUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img src={avatarUrl} alt={displayName} className="h-full w-full object-cover" />
-                          ) : (
-                            initial
-                          )}
-                        </span>
-                      )}
-                      <div className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
-                        {!isMine && (
-                          <div className="text-2xs font-black text-primary mb-0.5 px-1">{displayName}</div>
+                    <div key={`typing-${uid}`} className="self-start flex items-end gap-2">
+                      <span className="h-7 w-7 rounded-full bg-primary/10 text-primary text-2xs font-black flex items-center justify-center shrink-0 overflow-hidden mb-0.5">
+                        {avatarUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img src={avatarUrl} alt={displayName} className="h-full w-full object-cover" />
+                        ) : (
+                          initial
                         )}
-                        <div
-                          className={`rounded-2xl px-3.5 py-2 text-sm whitespace-pre-line ${
-                            isMine
-                              ? "bg-primary text-white rounded-br-sm"
-                              : isAi
-                                ? "bg-purple-50 border border-purple-200 text-purple-950 rounded-bl-sm"
-                                : "bg-gray-100 text-gray-800 rounded-bl-sm"
-                          }`}
-                        >
-                          {m.content}
+                      </span>
+                      <div className="flex flex-col items-start">
+                        <div className="text-2xs font-black text-primary mb-0.5 px-1">{displayName}</div>
+                        <div className="rounded-2xl rounded-bl-sm bg-purple-50 border border-purple-200 px-3.5 py-2.5 inline-flex items-center gap-1">
+                          <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "0ms" }} />
+                          <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "150ms" }} />
+                          <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "300ms" }} />
                         </div>
-                        {m.status === "failed" && (
-                          <button
-                            onClick={() => resend(m).catch(reportSendError)}
-                            className="mt-0.5 px-1 text-2xs font-bold text-red-500 hover:underline"
-                          >
-                            Chưa gửi được · Gửi lại
-                          </button>
-                        )}
                       </div>
                     </div>
                   );
@@ -511,11 +645,46 @@ export default function MessagesPage() {
                 <div ref={bottomRef} />
               </div>
 
+              {pendingImage && (
+                <div className="mt-2 pt-2 border-t border-purple-50 flex items-center gap-2">
+                  <div className="relative inline-block">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={pendingImage} alt="Xem trước ảnh" className="h-16 w-16 rounded-xl object-cover border border-purple-100" />
+                    <button
+                      type="button"
+                      onClick={() => setPendingImage(null)}
+                      aria-label="Xóa ảnh"
+                      className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-gray-900/80 text-white flex items-center justify-center"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <span className="text-xs text-gray-500 font-semibold">Ảnh đính kèm sẵn sàng gửi</span>
+                </div>
+              )}
+
               {/* 16px (text-base) on mobile prevents iOS Safari auto-zoom on focus */}
-              <div className="flex gap-2 mt-3 pt-3 border-t border-purple-50">
+              <div className="flex gap-2 mt-3 pt-3 border-t border-purple-50 items-center">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => void handlePickImage(e.target.files?.[0])}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  icon={<ImagePlus className="h-4 w-4" />}
+                  aria-label="Gửi ảnh"
+                />
                 <TextInput
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    if (e.target.value.trim()) notifyTyping();
+                  }}
                   placeholder="Nhắn tin... (gõ @Star để hỏi AI)"
                   onKeyDown={(e) => e.key === "Enter" && handleSend(false)}
                   className="text-base sm:text-sm"

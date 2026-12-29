@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { byLatestActivity, uniqueDirectConversations, unreadCount, type ListedConversation } from "./conversationList";
 import { visibleMeal, visibleTransaction, type PhotoWithHiddenFields } from "./photoPrivacy";
-import { effectiveShareLevel, toSharedEvents, type ShareableEvent } from "./sharedEvent";
+import { effectiveShareLevel, mergeBusyIntervals, taskToBusyEvent, toSharedEvents, type ShareableEvent } from "./sharedEvent";
 
 const day = (n: number) => new Date(Date.UTC(2026, 11, n));
 
@@ -48,6 +48,24 @@ describe("sharedEvent", () => {
       { id: "BUSY_ONLY", title: "Bận", description: null, color: "gray" },
       { id: "FULL", title: "Khám bệnh", description: "Riêng tư", color: "red" },
     ]);
+  });
+
+  it("gộp các khung giờ bận trùng hoặc sát nhau thành một khối dài và giữ nguyên sự kiện FULL", () => {
+    const h = (hour: number) => new Date(Date.UTC(2026, 11, 29, hour, 0));
+    const merged = mergeBusyIntervals(
+      [
+        { id: "b1", startAt: h(8), endAt: h(10), allDay: false, title: "Bận", description: null, color: "gray", visibility: "BUSY_ONLY" },
+        { id: "b2", startAt: h(9), endAt: h(12), allDay: false, title: "Bận", description: null, color: "gray", visibility: "BUSY_ONLY" },
+        { id: "b3", startAt: h(12), endAt: h(13), allDay: false, title: "Bận", description: null, color: "gray", visibility: "BUSY_ONLY" },
+        { id: "f1", startAt: h(9), endAt: h(11), allDay: false, title: "Họp", description: null, color: "red", visibility: "FULL" },
+        taskToBusyEvent({ id: "t1", dueAt: h(15) }, "gray"),
+      ],
+      "gray",
+    );
+    expect(merged).toHaveLength(3);
+    expect(merged[0]).toMatchObject({ visibility: "BUSY_ONLY", startAt: h(8), endAt: h(13), title: "Bận" });
+    expect(merged[1]).toMatchObject({ visibility: "FULL", id: "f1" });
+    expect(merged[2]).toMatchObject({ visibility: "BUSY_ONLY", startAt: h(15), endAt: h(16), title: "Bận" });
   });
 });
 
