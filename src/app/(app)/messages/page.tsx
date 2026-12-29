@@ -224,11 +224,13 @@ export default function MessagesPage() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [selectedId, messages.length, lastId, assistantThinking, hasTyping]);
 
-  // Clear typing indicator when switching conversations.
+  // Clear typing timers when switching conversations.
   useEffect(() => {
-    setTypingUserIds([]);
-    typingTimersRef.current.forEach((timer) => clearTimeout(timer));
-    typingTimersRef.current.clear();
+    const timers = typingTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
   }, [selectedId]);
 
   // Keep the same messages in view when older ones are added above them.
@@ -250,6 +252,9 @@ export default function MessagesPage() {
 
   const openConversation = (id: string) => {
     setSelectedId(id);
+    setTypingUserIds([]);
+    typingTimersRef.current.forEach((timer) => clearTimeout(timer));
+    typingTimersRef.current.clear();
     setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)));
   };
 

@@ -95,6 +95,10 @@ export const diaryPhotoImageUrl = (id: string) => `${API_ROUTES.diary.photos}/${
 export const userAvatarUrl = (userId: string, version: string) =>
   `/api/users/${encodeURIComponent(userId)}/avatar?v=${encodeURIComponent(version)}`;
 
+/** URL of one chat message's attached image. List and realtime payloads point here instead of embedding base64. */
+export const conversationMessageImageUrl = (conversationId: string, messageId: string) =>
+  `${API_ROUTES.conversations}/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/image`;
+
 export type QueryValue = string | number | boolean | null | undefined;
 
 /**

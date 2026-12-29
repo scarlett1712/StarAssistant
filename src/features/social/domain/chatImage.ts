@@ -1,3 +1,5 @@
+import { conversationMessageImageUrl } from "@/shared/config/routes";
+
 const IMAGE_PREFIX = "[[IMG:";
 const IMAGE_SUFFIX = "]]";
 const EMBEDDED_IMAGE_RE = /^data:image\/(?:jpeg|png|webp);base64,/;
@@ -5,7 +7,7 @@ const URL_IMAGE_RE = /^\/api\/conversations\/[^/\s]+\/messages\/[^/\s]+\/image$/
 
 /** Cached URL serving the binary image for one chat message. */
 export const chatImageUrl = (conversationId: string, messageId: string) =>
-  `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/image`;
+  conversationMessageImageUrl(conversationId, messageId);
 
 /** Encode an optional validated image data URL together with a caption into Message.content. */
 export function encodeChatImage(content: string, imageDataUrl?: string | null): string {
