@@ -685,6 +685,20 @@ export default function MessagesPage() {
                     setText(e.target.value);
                     if (e.target.value.trim()) notifyTyping();
                   }}
+                  onPaste={(e) => {
+                    const items = e.clipboardData?.items;
+                    if (!items) return;
+                    for (const item of Array.from(items)) {
+                      if (item.type.startsWith("image/")) {
+                        const file = item.getAsFile();
+                        if (file) {
+                          e.preventDefault();
+                          void handlePickImage(file);
+                          return;
+                        }
+                      }
+                    }
+                  }}
                   placeholder="Nhắn tin... (gõ @Star để hỏi AI)"
                   onKeyDown={(e) => e.key === "Enter" && handleSend(false)}
                   className="text-base sm:text-sm"
