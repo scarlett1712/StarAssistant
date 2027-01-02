@@ -172,6 +172,34 @@ describe("updateTransaction / deleteTransaction", () => {
     expect(first.a + second.a).toBe(30);
   });
 
+  it("update preserves omitted links and note when preserveOmitted is true (AI chat tool)", async () => {
+    scope.findCategory.mockResolvedValue({ id: "c1", type: "EXPENSE" });
+    scope.findTransactionForUpdate.mockResolvedValue({
+      type: "EXPENSE",
+      amount: 50_000,
+      fromAccountId: "a1",
+      toAccountId: null,
+      categoryId: "c1",
+      note: "Cơm trưa",
+      occurredAt: new Date("2027-01-01T05:00:00Z"),
+    });
+
+    await updateTransaction("u1", { id: "t1", amount: 60_000, type: "EXPENSE" }, { preserveOmitted: true });
+
+    expect(appliedDeltas()).toEqual({ a1: -10_000 });
+    expect(scope.updateTransaction).toHaveBeenCalledWith(
+      "t1",
+      expect.objectContaining({
+        amount: 60_000,
+        type: "EXPENSE",
+        fromAccountId: "a1",
+        toAccountId: null,
+        categoryId: "c1",
+        note: "Cơm trưa",
+      }),
+    );
+  });
+
   it("update rejects a transaction the user does not own", async () => {
     scope.findTransactionForUpdate.mockResolvedValue(null);
 

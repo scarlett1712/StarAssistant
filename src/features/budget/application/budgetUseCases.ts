@@ -186,21 +186,39 @@ export function createTransaction(userId: string, input: CreateTransactionInput)
 }
 
 /** Reverse the previous balance changes, apply the new ones and save the edited transaction. */
-export function updateTransaction(userId: string, input: UpdateTransactionInput) {
+export function updateTransaction(
+  userId: string,
+  input: UpdateTransactionInput,
+  options?: { preserveOmitted?: boolean },
+) {
   return budgetRepository.inTransaction(userId, async (scope) => {
     // Lock the row so a concurrent edit cannot revert the same old balance effect a second time.
     const old = await scope.findTransactionForUpdate(input.id);
     if (!old) throw ownershipError("budget.transaction.notFoundOrNotOwned");
-    await assertReferencesOwned(scope, input);
+
+    // Partial callers (such as the AI chat tool) omit unchanged fields; preserve them from the locked row.
+    const merged: CreateTransactionInput = options?.preserveOmitted
+      ? {
+          amount: input.amount,
+          type: input.type,
+          categoryId: input.categoryId !== undefined ? input.categoryId : (old.categoryId ?? undefined),
+          fromAccountId: input.fromAccountId !== undefined ? input.fromAccountId : (old.fromAccountId ?? undefined),
+          toAccountId: input.toAccountId !== undefined ? input.toAccountId : (old.toAccountId ?? undefined),
+          note: input.note !== undefined ? input.note : (old.note ?? undefined),
+          occurredAt: input.occurredAt,
+        }
+      : input;
+    const refs = transactionReferences(merged);
+    await assertReferencesOwned(scope, { ...merged, categoryId: refs.categoryId ?? undefined, fromAccountId: refs.fromAccountId ?? undefined, toAccountId: refs.toAccountId ?? undefined });
 
     // Retain only references appropriate for the new transaction type.
     const record: TransactionRecordData = {
-      amount: input.amount,
-      type: input.type,
-      ...transactionReferences(input),
-      note: input.note ?? null,
+      amount: merged.amount,
+      type: merged.type,
+      ...refs,
+      note: merged.note ?? null,
       // Preserve the original date when omitted. Earlier versions reset it to the current time.
-      occurredAt: input.occurredAt ?? old.occurredAt,
+      occurredAt: merged.occurredAt ?? old.occurredAt,
     };
     await scope.applyBalanceDeltas(combineDeltas(revertDeltas(old), balanceDeltas(record)));
     return scope.updateTransaction(input.id, record);

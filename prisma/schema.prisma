@@ -472,6 +472,7 @@ model Friendship {
   requesterId String
   addresseeId String
   status      FriendStatus @default(PENDING)
+  blockedById String?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   requester   User         @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)

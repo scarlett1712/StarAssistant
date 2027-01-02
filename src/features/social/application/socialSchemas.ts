@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_MONEY_VND } from "@/shared/domain/limits";
 
 const id = z.string().min(1);
 
@@ -40,11 +41,11 @@ export const markReadSchema = z.object({ seq });
 
 export const createGroupExpenseSchema = z.object({
   title: z.string().trim().min(1).max(120),
-  amount: z.number().positive(),
+  amount: z.number().int().positive().max(MAX_MONEY_VND),
   paidByUserId: id.optional(),
   splitType: z.enum(["EQUAL", "EXACT"]).default("EQUAL"),
   memberIds: z.array(id).optional(),
-  exactShares: z.array(z.object({ userId: id, shareAmount: z.number().nonnegative() })).optional(),
+  exactShares: z.array(z.object({ userId: id, shareAmount: z.number().int().nonnegative().max(MAX_MONEY_VND) })).optional(),
   note: z.string().max(300).optional(),
 });
 export type CreateGroupExpenseInput = z.infer<typeof createGroupExpenseSchema>;

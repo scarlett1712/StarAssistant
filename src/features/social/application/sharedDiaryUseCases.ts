@@ -19,9 +19,20 @@ export async function getDiaryFeed(userId: string, limit: number) {
   });
 }
 
-/** Change who can see an owned photo and which of its figures are hidden. */
+/** Change who can see an owned photo and which of its figures are hidden. Custom audiences must be accepted friends. */
 export async function sharePhoto(userId: string, input: SharePhotoInput) {
-  const photo = await sharedDiaryRepository.findOwnedPhoto(input.photoId, userId);
+  const [photo, friendIds] = await Promise.all([
+    sharedDiaryRepository.findOwnedPhoto(input.photoId, userId),
+    input.visibility === "CUSTOM" ? getAcceptedFriendIds(userId) : Promise.resolve<string[]>([]),
+  ]);
   if (!photo) throw notFound("common.notFound");
-  return sharedDiaryRepository.updatePhotoShare({ ...input, photoId: photo.id });
+  const validAudienceIds =
+    input.visibility === "CUSTOM" && input.audienceUserIds
+      ? [...new Set(input.audienceUserIds)].filter((id) => friendIds.includes(id))
+      : undefined;
+  return sharedDiaryRepository.updatePhotoShare({
+    ...input,
+    photoId: photo.id,
+    audienceUserIds: validAudienceIds,
+  });
 }

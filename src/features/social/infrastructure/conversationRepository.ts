@@ -147,6 +147,17 @@ export const conversationRepository = {
     });
   },
 
+  findConversationMeta(conversationId: string) {
+    return db.conversation.findUnique({
+      where: { id: conversationId },
+      select: {
+        id: true,
+        type: true,
+        members: { select: { userId: true } },
+      },
+    });
+  },
+
   findConversationMember(conversationId: string, userId: string) {
     return db.conversationMember.findUnique({
       where: { conversationId_userId: { conversationId, userId } },
@@ -217,7 +228,36 @@ export const conversationRepository = {
       ), inserted AS (
         INSERT INTO "Message" ("id", "conversationId", "senderId", "content", "replyToPhotoId", "clientId", "createdAt")
         SELECT ${crypto.randomUUID()}, ${conversationId}, ${senderId}, ${content},
-               (SELECT "id" FROM "DiaryPhoto" WHERE "id" = ${replyToPhotoId}::text), ${clientId}::text, ${now}
+               (
+                 SELECT dp."id" FROM "DiaryPhoto" dp
+                 WHERE dp."id" = ${replyToPhotoId}::text
+                   AND (
+                     dp."userId" = ${senderId}
+                     OR dp."visibility" = 'PUBLIC'
+                     OR (
+                       dp."visibility" = 'FRIENDS'
+                       AND EXISTS (
+                         SELECT 1 FROM "Friendship" f
+                         WHERE f."status" = 'ACCEPTED'
+                           AND ((f."requesterId" = ${senderId} AND f."addresseeId" = dp."userId")
+                             OR (f."requesterId" = dp."userId" AND f."addresseeId" = ${senderId}))
+                       )
+                     )
+                     OR (
+                       dp."visibility" = 'CUSTOM'
+                       AND EXISTS (
+                         SELECT 1 FROM "DiaryPhotoAudience" a
+                         WHERE a."photoId" = dp."id" AND a."userId" = ${senderId}
+                       )
+                       AND EXISTS (
+                         SELECT 1 FROM "Friendship" f
+                         WHERE f."status" = 'ACCEPTED'
+                           AND ((f."requesterId" = ${senderId} AND f."addresseeId" = dp."userId")
+                             OR (f."requesterId" = dp."userId" AND f."addresseeId" = ${senderId}))
+                       )
+                     )
+                   )
+               ), ${clientId}::text, ${now}
         FROM member, recent
         WHERE NOT recent."isLimited" AND NOT EXISTS (SELECT 1 FROM existing)
         RETURNING "id", "content", "seq", "createdAt", "replyToPhotoId"

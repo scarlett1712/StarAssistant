@@ -67,13 +67,17 @@ export const financeTools = {
     if ("error" in parsed) return parsed;
     const { amount, type } = parsed;
 
-    const updated = await updateTransaction(userId, {
-      id,
-      amount,
-      type,
-      ...(await resolveReferences(userId, type, args)),
-      note: str(args.note),
-    });
+    const updated = await updateTransaction(
+      userId,
+      {
+        id,
+        amount,
+        type,
+        ...(await resolveReferences(userId, type, args)),
+        note: str(args.note),
+      },
+      { preserveOmitted: true },
+    );
     await chatRepository.logAction(sessionId, "UPDATE_TRANSACTION", updated);
     return { success: true, transaction: updated, message: "Đã cập nhật giao dịch và tính lại số dư ví rồi nha! 💰" };
   },
@@ -110,9 +114,10 @@ async function resolveReferences(userId: string, type: TransactionKind, args: To
   const categoryName = str(args.categoryName);
 
   // One at a time: a transfer may name the same new account twice, which must not be created twice.
-  const fromAccount = fromAccountName ? await findOrCreateAccountByName(userId, fromAccountName) : null;
-  const toAccount = toAccountName ? await findOrCreateAccountByName(userId, toAccountName) : null;
+  // Leave omitted names as undefined so update_transaction preserves existing links from the database.
+  const fromAccount = fromAccountName ? await findOrCreateAccountByName(userId, fromAccountName) : undefined;
+  const toAccount = toAccountName ? await findOrCreateAccountByName(userId, toAccountName) : undefined;
   const category =
-    type !== "TRANSFER" && categoryName ? await findOrCreateCategoryByName(userId, categoryName, type) : null;
+    type !== "TRANSFER" && categoryName ? await findOrCreateCategoryByName(userId, categoryName, type) : undefined;
   return { categoryId: category?.id, fromAccountId: fromAccount?.id, toAccountId: toAccount?.id };
 }

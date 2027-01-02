@@ -218,13 +218,12 @@ describe("resetPassword", () => {
     expect(authRepository.resetPasswordByEmail).not.toHaveBeenCalled();
   });
 
-  it("counts a wrong code and reports the remaining attempts", async () => {
+  it("counts a wrong code and returns the same generic mismatch error without leaking remaining count", async () => {
     vi.mocked(authRepository.consumeOtpAttempt).mockResolvedValue(spent(2));
     await expectHttpError(
       resetPassword({ ...input, otp: "000000" }, NOW),
       400,
       "auth.resetPassword.otpMismatch",
-      { remaining: 3 },
     );
     expect(authRepository.deleteOtps).not.toHaveBeenCalled();
   });

@@ -1054,7 +1054,7 @@
         "otpExpired": "Mã xác thực đã hết hạn (chỉ có hiệu lực trong 15 phút). Vui lòng yêu cầu mã mới.",
         "otpLocked": "Bạn đã nhập sai mã xác thực quá 5 lần. Mã này đã bị vô hiệu hóa vì lý do bảo mật. Vui lòng yêu cầu mã mới.",
         "otpAttemptsExceeded": "Mã xác thực không đúng. Bạn đã vượt quá 5 lần thử. Mã đã bị hủy để bảo vệ tài khoản!",
-        "otpMismatch": "Mã xác thực không chính xác. Bạn còn {remaining} lần thử.",
+        "otpMismatch": "Mã xác thực không chính xác hoặc đã hết hạn.",
         "accountNotFound": "Tài khoản không tồn tại.",
         "success": "Đặt lại mật khẩu thành công! Bây giờ bạn có thể đăng nhập với mật khẩu mới.",
         "serverError": "Không thể đặt lại mật khẩu. Vui lòng thử lại sau."

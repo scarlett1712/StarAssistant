@@ -37,10 +37,13 @@ export async function createGroupExpense(conversationId: string, userId: string,
   return expense;
 }
 
-/** Mark one member's share as paid or unpaid. */
-export async function settleShare(conversationId: string, input: SettleShareInput) {
+/** Mark one member's share as paid or unpaid. Only the payer or the debtor may update a share. */
+export async function settleShare(conversationId: string, userId: string, input: SettleShareInput) {
   const share = await groupExpenseRepository.findGroupExpenseShare(input.shareId, conversationId);
   if (!share) throw notFound("common.notFound");
+  if (share.userId !== userId && share.expense.paidByUserId !== userId) {
+    throw badRequest("common.unauthorized");
+  }
 
   const updated = await groupExpenseRepository.updateGroupExpenseShare(share.id, input.settled);
   finishInBackground(announceExpenseUpdate(conversationId, { shareId: updated.id }));
@@ -48,14 +51,26 @@ export async function settleShare(conversationId: string, input: SettleShareInpu
 }
 
 /**
- * Each member's share. An EXACT split uses the given amounts. Otherwise the total is split equally between the chosen
- * members, or everyone when none were chosen. People outside the conversation are left out.
+ * Each member's share. An EXACT split validates that every userId is unique, belongs to the conversation, and sums to
+ * the exact total amount. Otherwise the total is split equally between the chosen members, or everyone when none were chosen.
  */
 function splitExpense(input: CreateGroupExpenseInput, memberIds: ReadonlySet<string>) {
-  if (input.splitType === "EXACT" && input.exactShares?.length) {
-    return input.exactShares.filter((share) => memberIds.has(share.userId));
+  if (input.splitType === "EXACT") {
+    const exact = input.exactShares ?? [];
+    if (exact.length === 0) throw badRequest("common.invalidData");
+    const seen = new Set<string>();
+    let total = 0;
+    for (const share of exact) {
+      if (!memberIds.has(share.userId) || seen.has(share.userId)) {
+        throw badRequest("common.invalidData");
+      }
+      seen.add(share.userId);
+      total += share.shareAmount;
+    }
+    if (total !== input.amount) throw badRequest("common.invalidData");
+    return exact;
   }
-  const participants = input.memberIds?.length ? input.memberIds.filter((id) => memberIds.has(id)) : [...memberIds];
+  const participants = input.memberIds?.length ? [...new Set(input.memberIds)].filter((id) => memberIds.has(id)) : [...memberIds];
   return splitEqual(input.amount, participants);
 }
 

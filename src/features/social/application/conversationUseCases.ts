@@ -126,6 +126,17 @@ export async function sendMessage(conversationId: string, userId: string, input:
   if (input.imageDataUrl && !parseImageDataUrl(input.imageDataUrl)) {
     throw badRequest("common.invalidData");
   }
+  // Block sending new messages in DIRECT conversations when the two users are no longer accepted friends.
+  const meta = await conversationRepository.findConversationMeta(conversationId);
+  if (!meta) throw notFound("common.notFound");
+  if (!meta.members.some((m) => m.userId === userId)) throw notFound("common.notFound");
+  if (meta.type === "DIRECT") {
+    const peer = meta.members.find((m) => m.userId !== userId);
+    if (peer) {
+      const friendIds = await getAcceptedFriendIds(userId);
+      if (!friendIds.includes(peer.userId)) throw badRequest("common.unauthorized");
+    }
+  }
   const encodedContent = encodeChatImage(input.content, input.imageDataUrl);
   const saved = await saveMessage({
     conversationId,

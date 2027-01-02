@@ -33,6 +33,7 @@ export async function generateGroupChatReply(conversationId: string): Promise<st
           { role: "user", content: buildUserPrompt(newestFirst.reverse(), expenses) },
         ],
         temperature: 0.6,
+        max_tokens: 700,
       },
       logLabel: "group chat @Star",
     });

@@ -18,8 +18,8 @@ export async function getDiaryPhotoImage(req: NextRequest, context: { params: Pr
       headers: {
         "Content-Type": image.contentType,
         "Content-Length": String(image.bytes.length),
-        // Photos are immutable once saved, so the browser may keep its copy. Never let a shared cache store it.
-        "Cache-Control": "private, max-age=86400",
+        // Short private cache so revoking photo share permissions takes effect promptly.
+        "Cache-Control": "private, max-age=300",
         "X-Content-Type-Options": "nosniff",
       },
     });

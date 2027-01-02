@@ -1,12 +1,18 @@
-import { appMonthRange } from "@/shared/domain/time";
+import { appMonthRange, appYearMonth } from "@/shared/domain/time";
 import { buildMonthlyBriefStats, type MonthlyBriefStats } from "../domain/monthlyBriefStats";
 import { monthlyBriefRepository } from "../infrastructure/monthlyBriefRepository";
 import { buildFallbackNarrative, generateNarrative } from "./briefNarrative";
 
-/** The saved brief of a month, or a new one with a plain summary when the month has none yet. */
-export async function getMonthlyBrief(userId: string, year: number, month: number) {
+/**
+ * The brief of a month. Past months return the stored snapshot; the current month always recalculates stats so new
+ * activity appears right away while preserving any saved narrative until the user regenerates it.
+ */
+export async function getMonthlyBrief(userId: string, year: number, month: number, now = new Date()) {
+  const current = appYearMonth(now);
+  const isPastMonth = year < current.year || (year === current.year && month < current.month);
   const existing = await monthlyBriefRepository.findBrief(userId, year, month);
-  if (existing) {
+
+  if (existing && isPastMonth) {
     const stats = existing.statsJson as unknown as MonthlyBriefStats;
     return {
       year: existing.year,
@@ -18,7 +24,8 @@ export async function getMonthlyBrief(userId: string, year: number, month: numbe
   }
 
   const stats = await loadStats(userId, year, month);
-  return saveBrief(userId, stats, buildFallbackNarrative(stats));
+  const narrative = existing?.narrative ?? buildFallbackNarrative(stats);
+  return saveBrief(userId, stats, narrative);
 }
 
 /** Recalculate the month's numbers and have the AI write a new summary, replacing the saved brief. */

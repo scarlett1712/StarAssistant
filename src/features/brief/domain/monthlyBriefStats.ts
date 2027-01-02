@@ -1,3 +1,5 @@
+import { appDayKey } from "@/shared/domain/time";
+
 export interface MonthlyBriefStats {
   year: number;
   month: number;
@@ -117,9 +119,9 @@ function financeStats({ transactions, categories, goals }: MonthActivity): Month
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-/** Average over the days that have at least one record, so days the user skipped do not lower it. */
+/** Average over the days that have at least one record (in Vietnam time), so days skipped do not lower it. */
 function averagePerDay(total: number, recordedAt: Date[]): number {
-  const activeDays = new Set(recordedAt.map((date) => date.toISOString().slice(0, 10))).size;
+  const activeDays = new Set(recordedAt.map((date) => appDayKey(date))).size;
   return activeDays > 0 ? Math.round(total / activeDays) : 0;
 }
 

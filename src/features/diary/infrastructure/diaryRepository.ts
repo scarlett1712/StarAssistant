@@ -38,9 +38,33 @@ export const diaryRepository = {
     });
   },
 
-  /** The stored image of one photo, only if it belongs to the user. */
-  findPhotoImage(userId: string, id: string) {
-    return db.diaryPhoto.findFirst({ where: { id, userId }, select: { imageData: true, updatedAt: true } });
+  /** The stored image of one photo, only if the viewer owns it or it is currently shared with them. */
+  async findPhotoImage(viewerId: string, id: string) {
+    const friendships = await db.friendship.findMany({
+      where: {
+        status: "ACCEPTED",
+        OR: [{ requesterId: viewerId }, { addresseeId: viewerId }],
+      },
+      select: { requesterId: true, addresseeId: true },
+    });
+    const friendIds = friendships.map((r) => (r.requesterId === viewerId ? r.addresseeId : r.requesterId));
+
+    return db.diaryPhoto.findFirst({
+      where: {
+        id,
+        OR: [
+          { userId: viewerId },
+          { visibility: "PUBLIC" },
+          ...(friendIds.length > 0
+            ? [
+                { userId: { in: friendIds }, visibility: "FRIENDS" as const },
+                { userId: { in: friendIds }, visibility: "CUSTOM" as const, audiences: { some: { userId: viewerId } } },
+              ]
+            : []),
+        ],
+      },
+      select: { imageData: true, updatedAt: true },
+    });
   },
 
   async findMonthJournalKeys(userId: string, monthPrefix: string): Promise<string[]> {

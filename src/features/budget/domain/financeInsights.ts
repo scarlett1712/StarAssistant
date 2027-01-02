@@ -1,3 +1,4 @@
+import { appDayKey, appYearMonth } from "@/shared/domain/time";
 import { categoryBudgetRows, type BudgetCategory, type BudgetGoal, type CategorizedTransaction } from "./categoryBudget";
 import { sumCashflow, type CashflowTransaction } from "./cashflow";
 
@@ -58,12 +59,13 @@ export function buildFinanceInsights(params: {
   const { year, month, categories, goals, transactions, previousTransactions } = params;
   const now = params.now ?? new Date();
   const daysInMonth = new Date(year, month, 0).getDate();
+  const appNow = appYearMonth(now);
+  const appDay = Number(appDayKey(now).slice(8, 10));
 
-  const isCurrentMonth = now.getFullYear() === year && now.getMonth() + 1 === month;
-  const isPastMonth =
-    now.getFullYear() > year || (now.getFullYear() === year && now.getMonth() + 1 > month);
+  const isCurrentMonth = appNow.year === year && appNow.month === month;
+  const isPastMonth = appNow.year > year || (appNow.year === year && appNow.month > month);
 
-  const daysElapsed = isPastMonth ? daysInMonth : isCurrentMonth ? Math.max(1, now.getDate()) : 0;
+  const daysElapsed = isPastMonth ? daysInMonth : isCurrentMonth ? Math.max(1, appDay) : 0;
   const daysRemaining = Math.max(0, daysInMonth - daysElapsed);
 
   const currentFlow = sumCashflow(transactions);

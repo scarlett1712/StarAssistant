@@ -49,7 +49,10 @@ export const groupExpenseRepository = {
   },
 
   findGroupExpenseShare(shareId: string, conversationId: string) {
-    return db.groupExpenseShare.findFirst({ where: { id: shareId, expense: { conversationId } } });
+    return db.groupExpenseShare.findFirst({
+      where: { id: shareId, expense: { conversationId } },
+      include: { expense: { select: { paidByUserId: true } } },
+    });
   },
 
   updateGroupExpenseShare(shareId: string, settled: boolean) {

@@ -39,6 +39,7 @@ export async function generateNarrative(stats: MonthlyBriefStats): Promise<strin
           { role: "user", content: JSON.stringify(stats) },
         ],
         temperature: 0.5,
+        max_tokens: 800,
       },
       logLabel: "monthly brief narrative",
     });

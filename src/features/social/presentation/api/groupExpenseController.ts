@@ -30,5 +30,5 @@ export const POST = withUser(async (req, userId) => {
 
 export const PATCH = withUser(async (req, userId) => {
   const conversationId = await memberConversationId(req.url, userId);
-  return settleShare(conversationId, settleShareSchema.parse(await readJson(req)));
+  return settleShare(conversationId, userId, settleShareSchema.parse(await readJson(req)));
 });

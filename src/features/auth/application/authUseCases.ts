@@ -1,4 +1,5 @@
 import { randomInt } from "crypto";
+import { finishInBackground } from "@/shared/infrastructure/backgroundTask";
 import { sendOtpEmail } from "@/shared/infrastructure/email";
 import { signMobileToken } from "@/shared/infrastructure/token";
 import { badRequest, HttpError, notFound } from "@/shared/application/errors";
@@ -86,6 +87,8 @@ export async function requestPasswordReset(input: ForgotPasswordInput, now = new
     const emailRes = await delivery;
     return { ...sentIfExists, devOtp: emailRes?.simulated ? otp : undefined };
   }
+  // Keep the serverless function alive until SMTP delivery finishes.
+  finishInBackground(delivery);
   return sentIfExists;
 }
 
@@ -103,8 +106,8 @@ export async function resetPassword(input: ResetPasswordInput, now = new Date())
       await authRepository.deleteOtps(email);
       throw new HttpError(429, "auth.resetPassword.otpLocked");
     }
-    // The same response as a wrong code, so nobody can tell an address with no pending reset from one with.
-    throw badRequest("auth.resetPassword.otpMismatch", { remaining: 0 });
+    // The same generic response as a wrong code, so nobody can tell whether the address has an account.
+    throw badRequest("auth.resetPassword.otpMismatch");
   }
 
   // `attempts` already includes this guess. checkOtp's "locked" test is for stored values from before the guess.
@@ -121,7 +124,7 @@ export async function resetPassword(input: ResetPasswordInput, now = new Date())
         await authRepository.deleteOtps(email);
         throw new HttpError(429, "auth.resetPassword.otpAttemptsExceeded");
       }
-      throw badRequest("auth.resetPassword.otpMismatch", { remaining });
+      throw badRequest("auth.resetPassword.otpMismatch");
     }
     case "valid":
       break;

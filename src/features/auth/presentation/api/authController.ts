@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
-import { badRequest, withErrorHandling, withUser } from "@/shared/presentation/http";
+import { badRequest, HttpError, withErrorHandling, withUser } from "@/shared/presentation/http";
+import { clientIp } from "@/shared/presentation/rateLimit";
+import { checkSharedRateLimit } from "@/shared/infrastructure/sharedRateLimiter";
 import {
   changePasswordSchema,
   forgotPasswordSchema,
@@ -16,6 +18,8 @@ import {
 } from "../../application/authUseCases";
 
 const MINUTE_MS = 60 * 1000;
+const MOBILE_LOGIN_LIMIT_PER_CLIENT = { maxRequests: 10, windowMs: 15 * MINUTE_MS };
+const MOBILE_LOGIN_LIMIT_PER_EMAIL = { maxRequests: 50, windowMs: 15 * MINUTE_MS };
 
 /** Treat malformed bodies as empty so Zod returns the usual validation error. */
 const readJsonOrNull = (req: NextRequest): Promise<unknown> => req.json().catch(() => null);
@@ -52,7 +56,17 @@ export const changePasswordHandler = withUser(
 
 export const mobileLoginHandler = withErrorHandling(
   async (req) => {
-    return mobileLogin(mobileLoginSchema.parse(await readJsonOrNull(req)));
+    const input = mobileLoginSchema.parse(await readJsonOrNull(req));
+    const email = input.email.trim().toLowerCase();
+    const ip = clientIp(req);
+    const [perClient, perEmail] = await Promise.all([
+      checkSharedRateLimit(`mobile-login:${ip}:${email}`, MOBILE_LOGIN_LIMIT_PER_CLIENT),
+      checkSharedRateLimit(`mobile-login:email:${email}`, MOBILE_LOGIN_LIMIT_PER_EMAIL),
+    ]);
+    if (!perClient.success || !perEmail.success) {
+      throw new HttpError(429, "common.tooManyRequests");
+    }
+    return mobileLogin(input);
   },
   { errorCode: "auth.mobileLogin.serverError", rateLimit: { keyPrefix: "mobile-login", limit: 10, windowMs: MINUTE_MS } },
 );

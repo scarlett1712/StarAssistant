@@ -16,6 +16,7 @@ vi.mock("../../infrastructure/conversationRepository", () => ({
     countUnreadConversations: vi.fn(async () => 0),
     findDirectConversation: vi.fn(async () => null),
     createConversation: vi.fn(async (data: object) => ({ id: "conv", ...data })),
+    findConversationMeta: vi.fn(async () => ({ id: "c1", type: "GROUP", members: [{ userId: "me" }, { userId: "b" }, { userId: "c" }] })),
     findConversationMember: vi.fn(async () => ({ id: "membership", lastReadSeq: 1 })),
     listConversationMembers: vi.fn(async () => [{ userId: "me" }, { userId: "b" }, { userId: "c" }]),
     listConversationMessages: vi.fn(async () => [{ id: "m1", seq: 1 }]),
@@ -57,6 +58,7 @@ vi.mock("../../infrastructure/sharedCalendarRepository", () => ({
 }));
 vi.mock("../../infrastructure/sharedDiaryRepository", () => ({
   sharedDiaryRepository: {
+    findOwnPhotos: vi.fn(async () => []),
     findFeedPhotos: vi.fn(async () => []),
     findFriendVisiblePhotos: vi.fn(async () => []),
     findOwnedPhoto: vi.fn(async () => null),
@@ -148,8 +150,10 @@ describe("conversations", () => {
     vi.mocked(conversationRepository.findConversationMember).mockResolvedValue(null);
     expect((await send(getMessages, "conversations/c1/messages")).status).toBe(404);
     expect((await send(postMessage, "conversations/c1/messages", {})).status).toBe(404);
-    vi.mocked(conversationRepository.saveMessage).mockResolvedValueOnce({ status: "notMember" });
+    vi.mocked(conversationRepository.findConversationMember).mockResolvedValue({ id: "membership", lastReadSeq: 1 } as never);
+    vi.mocked(conversationRepository.findConversationMeta).mockResolvedValueOnce({ id: "c1", type: "GROUP", members: [{ userId: "b" }] } as never);
     expect((await send(postMessage, "conversations/c1/messages", { content: "hi" })).status).toBe(404);
+    vi.mocked(conversationRepository.findConversationMember).mockResolvedValue(null);
     expect((await send(expenses.POST, "conversations/c1/expenses", {})).status).toBe(404);
     vi.mocked(conversationRepository.findConversationMember).mockResolvedValue({ id: "membership", lastReadSeq: 1 } as never);
     expect((await send(postMessage, "conversations/c1/messages", {})).status).toBe(400);
@@ -269,6 +273,7 @@ describe("group expenses", () => {
   const path = "conversations/c1/expenses";
 
   it("chia đều cho mọi người, hoặc chỉ những người được chọn", async () => {
+    vi.mocked(conversationRepository.findConversationMember).mockResolvedValue({ id: "membership", lastReadSeq: 1 } as never);
     expect((await send(expenses.POST, path, { title: "Ăn", amount: 100 })).data).toMatchObject({
       paidByUserId: "me",
       shares: [{ userId: "me", shareAmount: 34 }, { userId: "b", shareAmount: 33 }, { userId: "c", shareAmount: 33 }],
@@ -277,14 +282,16 @@ describe("group expenses", () => {
     expect(chosen.data).toMatchObject({ paidByUserId: "b", shares: [{ userId: "b", shareAmount: 100 }] });
   });
 
-  it("chia theo số tiền cụ thể và từ chối khi không còn ai", async () => {
+  it("chia theo số tiền cụ thể và từ chối khi sai tổng hoặc có người lạ/trùng", async () => {
     const exact = { title: "Ăn", amount: 100, splitType: "EXACT" };
     const share = { userId: "b", shareAmount: 100 };
     expect((await send(expenses.POST, path, { ...exact, exactShares: [share] })).data.shares).toEqual([share]);
     expect((await send(expenses.POST, path, { ...exact, exactShares: [{ ...share, userId: "stranger" }] })).status).toBe(400);
+    expect((await send(expenses.POST, path, { ...exact, exactShares: [{ userId: "b", shareAmount: 900 }] })).status).toBe(400);
+    expect((await send(expenses.POST, path, { ...exact, exactShares: [{ userId: "b", shareAmount: 50 }, { userId: "b", shareAmount: 50 }] })).status).toBe(400);
   });
 
-  it("liệt kê kèm cách thanh toán, và cập nhật phần đã trả", async () => {
+  it("liệt kê kèm cách thanh toán, và chỉ người trả hoặc người nợ được cập nhật phần đã trả", async () => {
     vi.mocked(groupExpenseRepository.listGroupExpenses).mockResolvedValueOnce([
       { paidByUserId: "me", amount: 100, shares: [{ userId: "b", shareAmount: 50, settled: false }] },
     ] as never);
@@ -292,7 +299,9 @@ describe("group expenses", () => {
 
     const settle = () => send(expenses.PATCH, path, { shareId: "s", settled: true });
     expect((await settle()).status).toBe(404);
-    vi.mocked(groupExpenseRepository.findGroupExpenseShare).mockResolvedValueOnce({ id: "s" } as never);
+    vi.mocked(groupExpenseRepository.findGroupExpenseShare).mockResolvedValueOnce({ id: "s", userId: "b", expense: { paidByUserId: "c" } } as never);
+    expect((await settle()).status).toBe(400);
+    vi.mocked(groupExpenseRepository.findGroupExpenseShare).mockResolvedValueOnce({ id: "s", userId: "b", expense: { paidByUserId: "me" } } as never);
     expect((await settle()).data).toEqual({ id: "s", settled: true });
   });
 });
@@ -361,11 +370,12 @@ describe("shared diary and profile", () => {
   it("hồ sơ bạn bè chỉ hiện phần được chia sẻ, người lạ nhận 404", async () => {
     vi.mocked(sharedDiaryRepository.findFriendVisiblePhotos).mockResolvedValueOnce([photoOf("b")] as never);
     vi.mocked(sharedCalendarRepository.findSharedCalendarEvents).mockResolvedValueOnce([calendarEvent("DEFAULT"), calendarEvent("BUSY_ONLY")] as never);
-    const { data } = await send(getProfile, "friends/b");
+    const { data } = await send(getProfile, "friends/b?start=2026-12-01T00:00:00Z&end=2026-12-31T00:00:00Z");
     expect(data).toMatchObject({ user: { id: "b" }, isSelf: false, calendarLevel: "NONE" });
     expect(data.photos[0]).toMatchObject({ meal: { calories: null }, transaction: { amount: null } });
     expect(data.events.map((e: { title: string }) => e.title)).toEqual(["Bận"]);
     expect((await send(getProfile, "friends/stranger")).status).toBe(404);
     expect((await send(getProfile, "friends/me")).data).toMatchObject({ isSelf: true, calendarLevel: "FULL" });
+    expect(sharedDiaryRepository.findOwnPhotos).toHaveBeenCalledWith("me", 30);
   });
 });

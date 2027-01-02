@@ -112,15 +112,17 @@ export async function sendFriendRequest(userId: string, targetUserId: string) {
 
   const created = await friendRepository.createPending(userId, targetUserId);
   finishInBackground(sendUserEvent([targetUserId], USER_EVENTS.badgeChanged));
-  friendRepository.findUserById(userId).then((sender) => {
-    const senderName = sender?.name || sender?.username || "Ai đó";
-    sendPushToUser(targetUserId, {
-      title: "Lời mời kết bạn mới",
-      body: `${senderName} đã gửi lời mời kết bạn cho bạn`,
-      tag: `friend-${created.id}`,
-      data: { url: ROUTES.friends },
-    }).catch(() => undefined);
-  }).catch(() => undefined);
+  finishInBackground(
+    friendRepository.findUserById(userId).then((sender) => {
+      const senderName = sender?.name || sender?.username || "Ai đó";
+      return sendPushToUser(targetUserId, {
+        title: "Lời mời kết bạn mới",
+        body: `${senderName} đã gửi lời mời kết bạn cho bạn`,
+        tag: `friend-${created.id}`,
+        data: { url: ROUTES.friends },
+      });
+    }),
+  );
   return created;
 }
 
@@ -133,19 +135,31 @@ export async function respondFriendRequest(
   if (!rel) throw notFound("common.notFound");
 
   if (action === "decline") {
-    await friendRepository.deleteById(rel.id);
+    if (rel.status === "BLOCKED" && rel.blockedById !== userId) {
+      throw badRequest("common.unauthorized");
+    }
+    await friendRepository.deleteAndRevoke(rel.id, rel.requesterId, rel.addresseeId);
     return { deleted: true };
   }
   if (action === "block") {
-    return friendRepository.updateStatus(rel.id, "BLOCKED");
+    if (rel.status === "BLOCKED" && rel.blockedById && rel.blockedById !== userId) {
+      throw badRequest("common.unauthorized");
+    }
+    return friendRepository.blockAndRevoke(rel.id, rel.requesterId, rel.addresseeId, userId);
   }
-  if (rel.addresseeId !== userId) throw badRequest("common.unauthorized");
-  return friendRepository.updateStatus(rel.id, "ACCEPTED");
+  // Accepting is only valid for a pending request addressed to the current user.
+  if (rel.status !== "PENDING" || rel.addresseeId !== userId) {
+    throw badRequest("common.unauthorized");
+  }
+  return friendRepository.updateStatus(rel.id, "ACCEPTED", null);
 }
 
 export async function removeFriendship(userId: string, friendshipId: string) {
   const rel = await friendRepository.findOwnedById(friendshipId, userId);
   if (!rel) throw notFound("common.notFound");
-  await friendRepository.deleteById(rel.id);
+  if (rel.status === "BLOCKED" && rel.blockedById !== userId) {
+    throw badRequest("common.unauthorized");
+  }
+  await friendRepository.deleteAndRevoke(rel.id, rel.requesterId, rel.addresseeId);
   return { deleted: true };
 }

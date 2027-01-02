@@ -1,5 +1,6 @@
 import { getAcceptedFriendIds } from "@/features/friends/application/friendUseCases";
 import { notFound } from "@/shared/application/errors";
+import { generateRecurringInstances } from "@/shared/domain/recurrence";
 import { visibleMeal, visibleTransaction } from "../domain/photoPrivacy";
 import { effectiveShareLevel, toSharedEvents, type ShareLevel } from "../domain/sharedEvent";
 import { sharedCalendarRepository } from "../infrastructure/sharedCalendarRepository";
@@ -13,16 +14,21 @@ const PROFILE_PHOTO_LIMIT = 30;
 export async function getFriendProfile(viewerId: string, profileId: string, range: CalendarRange, busyColor: string) {
   const isSelf = profileId === viewerId;
   // Loaded together to save two round trips. Nothing is returned until the friendship check below has passed.
-  const [friendIds, user, photos, calendarLevel, events] = await Promise.all([
+  const [friendIds, user, calendarLevel, events] = await Promise.all([
     getAcceptedFriendIds(viewerId),
     userSummaryRepository.findUserSummary(profileId),
-    isSelf
-      ? sharedDiaryRepository.findFeedPhotos(viewerId, [], PROFILE_PHOTO_LIMIT)
-      : sharedDiaryRepository.findFriendVisiblePhotos(profileId, viewerId, PROFILE_PHOTO_LIMIT),
     isSelf ? ("FULL" as const) : grantedLevel(profileId, viewerId),
     sharedCalendarRepository.findSharedCalendarEvents(profileId, range.start, range.end),
   ]);
   if (!user || (!isSelf && !friendIds.includes(profileId))) throw notFound("common.notFound");
+
+  const photos = isSelf
+    ? await sharedDiaryRepository.findOwnPhotos(viewerId, PROFILE_PHOTO_LIMIT)
+    : await sharedDiaryRepository.findFriendVisiblePhotos(profileId, viewerId, friendIds, PROFILE_PHOTO_LIMIT);
+
+  const expandedEvents = events
+    .flatMap((event) => generateRecurringInstances(event, range.start, range.end))
+    .filter((event) => event.startAt <= range.end && event.endAt >= range.start);
 
   return {
     user,
@@ -30,7 +36,7 @@ export async function getFriendProfile(viewerId: string, profileId: string, rang
     calendarLevel,
     photos: photos.map((photo) => toProfilePhoto(photo, isSelf)),
     events: toSharedEvents(
-      events,
+      expandedEvents,
       (event) => (isSelf ? "FULL" : effectiveShareLevel(event.visibility, calendarLevel)),
       busyColor,
     ).map(({ id, title, startAt, endAt, color, visibility }) => ({ id, title, startAt, endAt, color, visibility })),
