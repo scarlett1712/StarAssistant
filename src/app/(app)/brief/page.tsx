@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Calendar, Camera, ChevronLeft, ChevronRight, Sparkles, UtensilsCrossed, Wallet } from "lucide-react";
-import { apiRequest } from "@/shared/client/api";
+import { apiRequest, isAbortError } from "@/shared/client/api";
 import { getCachedData, setCachedData } from "@/shared/client/cacheSync";
+import { useLatestRequest } from "@/shared/client/hooks";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { formatVND } from "@/shared/i18n/format";
 import { Button, Spinner } from "@/shared/ui/components";
@@ -23,36 +24,50 @@ export default function MonthlyBriefPage() {
   const [data, setData] = useState<BriefResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [regenerating, setRegenerating] = useState(false);
+  const nextLoadSignal = useLatestRequest();
 
   const load = useCallback(async () => {
-    const cacheKey = `brief:${year}-${month}`;
+    const targetYear = year;
+    const targetMonth = month;
+    const signal = nextLoadSignal();
+    const cacheKey = `brief:${targetYear}-${targetMonth}`;
     const cached = getCachedData<BriefResponse>(cacheKey);
     if (cached) {
       setData(cached);
       setLoading(false);
     } else {
+      setData(null);
       setLoading(true);
     }
     try {
-      const res = await apiRequest<BriefResponse>(withQuery(API_ROUTES.monthlyBrief, { year, month }));
+      const res = await apiRequest<BriefResponse>(withQuery(API_ROUTES.monthlyBrief, { year: targetYear, month: targetMonth }), { signal });
+      if (signal.aborted) return;
       setData(res);
       setCachedData(cacheKey, res);
+    } catch (err) {
+      if (isAbortError(err)) return;
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [year, month]);
+  }, [year, month, nextLoadSignal]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const handleRegenerate = async () => {
+    const targetYear = year;
+    const targetMonth = month;
+    const cacheKey = `brief:${targetYear}-${targetMonth}`;
     setRegenerating(true);
     try {
-      const res = await apiRequest<BriefResponse>(withQuery(API_ROUTES.monthlyBrief, { year, month }), {
+      const res = await apiRequest<BriefResponse>(withQuery(API_ROUTES.monthlyBrief, { year: targetYear, month: targetMonth }), {
         method: "POST",
       });
-      setData(res);
+      setCachedData(cacheKey, res);
+      if (targetYear === year && targetMonth === month) {
+        setData(res);
+      }
     } finally {
       setRegenerating(false);
     }

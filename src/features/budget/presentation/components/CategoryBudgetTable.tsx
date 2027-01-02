@@ -1,8 +1,9 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { Pencil, Plus, TrendingDown, TrendingUp, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { IconButton, cn } from "@/shared/ui/components";
+import { CurrencyInput, IconButton, cn } from "@/shared/ui/components";
 import { formatVND } from "@/shared/i18n/format";
 import { colors } from "@/shared/theme/tokens";
 import type { CategoryBudgetRow } from "../../domain/categoryBudget";
@@ -49,6 +50,53 @@ interface CategoryBudgetTableProps {
   onAddCategory: () => void;
   onEditCategory: (category: Category) => void;
   onGoalBlur: (categoryId: string, value: string, previous: number) => void;
+}
+
+interface PlannedGoalInputProps {
+  categoryId: string;
+  planned: number;
+  placeholder: string;
+  onGoalBlur: (categoryId: string, value: string, previous: number) => void;
+}
+
+function PlannedGoalInput({ categoryId, planned, placeholder, onGoalBlur }: PlannedGoalInputProps) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState("");
+  const skipBlurSaveRef = useRef(false);
+  const serverDigits = planned ? String(Math.round(planned)) : "";
+
+  return (
+    <CurrencyInput
+      unstyled
+      value={focused ? draft : serverDigits}
+      onValueChange={setDraft}
+      placeholder={placeholder}
+      onFocus={() => {
+        skipBlurSaveRef.current = false;
+        setDraft(serverDigits);
+        setFocused(true);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          skipBlurSaveRef.current = true;
+          setDraft(serverDigits);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        if (skipBlurSaveRef.current) {
+          skipBlurSaveRef.current = false;
+          return;
+        }
+        onGoalBlur(categoryId, draft, planned || 0);
+      }}
+      className="w-full rounded-lg bg-gray-50 border border-transparent px-2.5 py-1 text-right font-bold text-purple-950 focus:border-primary focus:bg-white outline-none"
+    />
+  );
 }
 
 /** Monthly planned and actual amounts by income or expense category. */
@@ -131,13 +179,12 @@ export function CategoryBudgetTable({
                   </IconButton>
                 </td>
                 <td className="py-2.5 text-right">
-                  <input
+                  <PlannedGoalInput
                     key={`${cat.id}-${periodKey}`}
-                    type="number"
-                    defaultValue={cat.planned || ""}
+                    categoryId={cat.id}
+                    planned={cat.planned || 0}
                     placeholder={t("amountPlaceholder")}
-                    onBlur={(e) => onGoalBlur(cat.id, e.target.value, cat.planned || 0)}
-                    className="w-full rounded-lg bg-gray-50 border border-transparent px-2.5 py-1 text-right font-bold text-purple-950 focus:border-primary focus:bg-white outline-none"
+                    onGoalBlur={onGoalBlur}
                   />
                 </td>
                 <td className={cn("py-2.5 text-right font-bold", style.actual)}>{formatVND(cat.actual)}</td>

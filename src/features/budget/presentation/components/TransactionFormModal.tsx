@@ -1,12 +1,21 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { notifyDataChanged } from "@/shared/client/cacheSync";
-import { Button, Field, FieldLabel, Modal, TextInput, useToast } from "@/shared/ui/components";
+import {
+  Button,
+  CurrencyInput,
+  DateInput,
+  Field,
+  FieldLabel,
+  Modal,
+  TextInput,
+  normalizeCurrencyDigits,
+  useToast,
+} from "@/shared/ui/components";
 import { API_ROUTES } from "@/shared/config/routes";
 import { fromDateInputValue, toDateInputValue } from "@/shared/domain/time";
-import { formatNumber } from "@/shared/i18n/format";
 import { validateTransactionDraft } from "../../domain/transactionDraft";
 import type { Account, Category, Transaction, TransactionType } from "../types";
 import { AccountSelect } from "./AccountSelect";
@@ -26,9 +35,8 @@ export interface TransactionFormModalProps {
   transaction?: Transaction | null;
 }
 
-/** VND amounts use digits only and display thousands separators. */
-const digitsOf = (value: string) => value.replace(/\D/g, "");
-const formatAmountInput = (digits: string) => (digits ? formatNumber(parseInt(digits, 10)) : "");
+/** VND amounts use digits only. */
+const digitsOf = (value: string) => normalizeCurrencyDigits(value);
 
 /** Form for adding or editing income, expenses and transfers. It owns its state and submits to the API. */
 export function TransactionFormModal({
@@ -58,15 +66,26 @@ export function TransactionFormModal({
 
   const { menuProps, closeMenus } = useExclusiveMenu<"category" | "from" | "to">();
   const isTransfer = type === "TRANSFER";
+  const wasOpenRef = useRef(false);
+  const seededTxIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      seededTxIdRef.current = null;
+      return;
+    }
+    const txId = transaction?.id ?? null;
+    if (wasOpenRef.current && seededTxIdRef.current === txId) return;
+    wasOpenRef.current = true;
+    seededTxIdRef.current = txId;
+
     closeMenus();
     if (transaction) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seed the form each time the modal opens; it stays mounted between openings
       setType(transaction.type);
       // The amount field accepts whole VND only.
-      setAmountStr(formatAmountInput(String(Math.round(transaction.amount))));
+      setAmountStr(digitsOf(String(Math.round(transaction.amount))));
       setCategoryId(transaction.categoryId || "");
       setFromAccountId(transaction.fromAccountId || "");
       setToAccountId(transaction.toAccountId || "");
@@ -88,7 +107,7 @@ export function TransactionFormModal({
 
   const appendZeros = (zeros: string) => {
     const digits = digitsOf(amountStr);
-    setAmountStr(digits ? formatAmountInput(digits + zeros) : "0");
+    setAmountStr(digits && digits !== "0" ? digitsOf(digits + zeros) : "0");
   };
 
   const resetDraft = () => {
@@ -148,7 +167,7 @@ export function TransactionFormModal({
 
   const dateField = (
     <Field label={t("transactionModal.time")}>
-      <TextInput type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+      <DateInput required value={date} onChange={setDate} />
     </Field>
   );
 
@@ -180,12 +199,11 @@ export function TransactionFormModal({
           <FieldLabel htmlFor={amountId}>{t("transactionModal.amount")}</FieldLabel>
           <div className="flex items-end gap-2 border-b-2 border-primary-soft pb-2">
             <span className="text-2xl font-bold text-primary">{t("currencySymbol")}</span>
-            <input
+            <CurrencyInput
               id={amountId}
-              type="text"
-              inputMode="numeric"
+              unstyled
               value={amountStr}
-              onChange={(e) => setAmountStr(formatAmountInput(digitsOf(e.target.value)))}
+              onValueChange={setAmountStr}
               placeholder="0"
               className="w-full bg-transparent text-3xl font-black text-primary outline-none sm:text-4xl"
             />

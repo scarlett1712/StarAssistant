@@ -13,7 +13,7 @@ import { CategorySelect } from "@/features/budget/presentation/components/Catego
 import { TransactionTypeSelector } from "@/features/budget/presentation/components/TransactionTypeSelector";
 import type { Account, Category, Transaction } from "@/features/budget/presentation/types";
 import { formatShortCurrencyTag, toLocalDateKey } from "@/features/diary/domain/diaryDate";
-import { Button, Field, Modal, SegmentedControl, TextInput, useToast } from "@/shared/ui/components";
+import { Button, CurrencyInput, DateInput, Field, Modal, SegmentedControl, TextInput, useToast } from "@/shared/ui/components";
 import type { DiaryPhoto } from "../types";
 import {
   buildPhotoPayload,
@@ -401,11 +401,10 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                       onChange={(nextType) => dispatch({ type: "changeTxType", txType: nextType })}
                     />
                     <Field label={tBudget("transactionModal.amount")}>
-                      <TextInput
-                        type="number"
+                      <CurrencyInput
                         placeholder="0"
                         value={txAmount}
-                        onChange={(e) => set("txAmount", e.target.value)}
+                        onValueChange={(digits) => set("txAmount", digits)}
                       />
                     </Field>
                     {txType !== "TRANSFER" && (
@@ -444,7 +443,7 @@ export function DiaryCaptureModal({ open, dateKey, onClose, onSaved }: DiaryCapt
                       )}
                     </div>
                     <Field label={tBudget("transactionModal.time")}>
-                      <TextInput type="date" value={txDate} onChange={(e) => set("txDate", e.target.value)} />
+                      <DateInput value={txDate} onChange={(iso) => set("txDate", iso)} />
                     </Field>
                     <Field label={tBudget("transactionModal.note")}>
                       <TextInput

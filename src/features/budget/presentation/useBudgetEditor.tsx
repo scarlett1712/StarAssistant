@@ -56,7 +56,7 @@ export function useBudgetEditor({ fetchData, accounts, categories }: BudgetEdito
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: accountName.trim(),
-          balance: accountBalance ? Number(accountBalance) : 0,
+          balance: accountBalance && accountBalance !== "-" ? Number(accountBalance) : 0,
           color: accountColor,
         }),
       });
@@ -95,7 +95,7 @@ export function useBudgetEditor({ fetchData, accounts, categories }: BudgetEdito
           id: editingAccount.id,
           name: accountName.trim(),
           // A blank balance means "leave it unchanged", never "set it to 0".
-          ...(accountBalance.trim() !== "" && { balance: Number(accountBalance) }),
+          ...(accountBalance.trim() !== "" && accountBalance.trim() !== "-" && { balance: Number(accountBalance) }),
           color: accountColor,
         }),
       });

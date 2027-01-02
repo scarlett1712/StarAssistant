@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ColorPicker, Field, FieldLabel, TextInput } from "@/shared/ui/components";
+import { ColorPicker, CurrencyInput, Field, FieldLabel, TextInput } from "@/shared/ui/components";
 
 interface AccountFormFieldsProps {
   name: string;
@@ -36,10 +36,10 @@ export function AccountFormFields({
         />
       </Field>
       <Field label={t("accountModal.balance")}>
-        <TextInput
-          type="number"
+        <CurrencyInput
+          allowNegative
           value={balance}
-          onChange={(e) => onBalanceChange(e.target.value)}
+          onValueChange={onBalanceChange}
           placeholder={t("amountPlaceholder")}
         />
       </Field>

@@ -79,15 +79,19 @@ export default function BudgetScreen() {
   const showSuccess = (message: string) => toast.success(message, { icon: <TrendingUp className="h-5 w-5" /> });
   /** Save the target on blur only if the amount changed, avoiding redundant requests and notifications. */
   const handleGoalBlur = async (categoryId: string, amountStr: string, previous: number) => {
-    const amount = amountStr === "" ? 0 : Number(amountStr);
+    const cleanDigits = amountStr.replace(/\D/g, "");
+    const amount = cleanDigits === "" ? 0 : Number(cleanDigits);
     if (isNaN(amount) || amount < 0 || amount === previous) return;
+    const targetYear = currentYear;
+    const targetMonth = currentMonth;
 
     try {
       const updatedGoal = await apiRequest<Goal>(API_ROUTES.budget.goals, {
         method: "POST",
-        body: { categoryId, amount, year: currentYear, month: currentMonth },
+        body: { categoryId, amount, year: targetYear, month: targetMonth },
       });
-      setGoals((prev) => {
+      setGoals((prev, activePeriodKey) => {
+        if (activePeriodKey !== `${targetYear}-${targetMonth}`) return prev;
         const index = prev.findIndex((g) => g.categoryId === categoryId);
         if (index > -1) {
           const next = [...prev];

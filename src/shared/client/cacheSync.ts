@@ -99,6 +99,7 @@ export async function fetchWithCache<T = unknown>(
 
   const freshData = (await res.json()) as T;
   setCachedData(cacheKey, freshData);
+  if (options?.signal?.aborted) return freshData;
   callbacks?.onFresh?.(freshData);
   callbacks?.onData?.(freshData);
   return freshData;

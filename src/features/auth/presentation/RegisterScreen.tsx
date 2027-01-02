@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { signIn, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StarBackground } from "@/shared/ui/StarBackground";
 import { Button, Field, TextInput } from "@/shared/ui/components";
 import { useTranslations } from "next-intl";
@@ -25,9 +25,12 @@ export default function RegisterScreen() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const isRegisteringRef = useRef(false);
 
   useEffect(() => {
-    if (status === "authenticated" && data?.user?.id) router.push(ROUTES.dashboard);
+    if (!isRegisteringRef.current && status === "authenticated" && data?.user?.id) {
+      router.replace(ROUTES.dashboard);
+    }
   }, [data?.user?.id, router, status]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -35,6 +38,7 @@ export default function RegisterScreen() {
     setError(null);
     if (password !== confirm) { setError(tc("auth.passwordMismatch")); return; }
     setLoading(true);
+    isRegisteringRef.current = true;
     try {
       const res = await fetch(API_ROUTES.auth.register, {
         method: "POST",
@@ -42,7 +46,11 @@ export default function RegisterScreen() {
         body: JSON.stringify({ email: email.trim(), password }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) { setError(body.error ?? t("register.failed")); return; }
+      if (!res.ok) {
+        isRegisteringRef.current = false;
+        setError(body.error ?? t("register.failed"));
+        return;
+      }
 
       // Auto sign in user to establish session
       const signInRes = await signIn("credentials", {
@@ -52,12 +60,14 @@ export default function RegisterScreen() {
       });
 
       if (signInRes?.error) {
+        isRegisteringRef.current = false;
         setError(t("register.autoSignInFailed"));
         return;
       }
 
-      router.push(ROUTES.setup.profile);
-      router.refresh();
+      window.location.replace(ROUTES.setup.profile);
+    } catch {
+      isRegisteringRef.current = false;
     } finally {
       setLoading(false);
     }

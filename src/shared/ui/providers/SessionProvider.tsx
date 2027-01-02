@@ -1,5 +1,6 @@
 "use client";
 
+import type { Session } from "next-auth";
 import { SessionProvider, useSession } from "next-auth/react";
 import { useEffect } from "react";
 import { setCacheScope } from "@/shared/client/cacheSync";
@@ -14,9 +15,17 @@ function CacheScopeGuard() {
   return null;
 }
 
-export function AppSessionProvider({ children }: { children: React.ReactNode }) {
+export function AppSessionProvider({
+  children,
+  session,
+}: {
+  children: React.ReactNode;
+  session?: Session | null;
+}) {
+  // Pass session only when authenticated so client-side signIn() on /login is never overridden by a stale null prop,
+  // while signed-in pages hydrate immediately on frame 1 without an extra /api/auth/session round-trip waterfall.
   return (
-    <SessionProvider>
+    <SessionProvider session={session ?? undefined} refetchOnWindowFocus={false}>
       <CacheScopeGuard />
       {children}
     </SessionProvider>

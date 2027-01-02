@@ -4,7 +4,7 @@ import Link from "next/link";
 import { signIn, useSession } from "next-auth/react";
 import { clearCache } from "@/shared/client/cacheSync";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { StarBackground } from "@/shared/ui/StarBackground";
 import { WelcomeLoading } from "@/shared/ui/WelcomeLoading";
 import { Button, Field, FieldLabel, TextInput } from "@/shared/ui/components";
@@ -44,29 +44,35 @@ function LoginContent() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
+  const isSigningInRef = useRef(false);
 
   useEffect(() => {
-    // Go through the home route, which redirects to the landing page chosen in Settings.
-    if (status === "authenticated" && data?.user?.id) router.replace(ROUTES.home);
+    // Only auto-redirect if already authenticated on arrival; do not race with handleSubmit's welcome transition.
+    if (!isSigningInRef.current && status === "authenticated" && data?.user?.id) {
+      router.replace(ROUTES.home);
+    }
   }, [data?.user?.id, router, status]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    isSigningInRef.current = true;
     try {
       const res = await signIn("credentials", { email: email.trim(), password, redirect: false });
       if (res?.error) {
+        isSigningInRef.current = false;
         setError(res.error === LOGIN_RATE_LIMITED_ERROR ? t("login.tooManyAttempts") : t("login.invalidCredentials"));
         return;
       }
-      
+
       clearCache(); // Clear old cached data from previous session
       setShowLoading(true);
       setTimeout(() => {
-        router.replace(ROUTES.home);
-        router.refresh();
-      }, 2500);
+        window.location.replace(ROUTES.home);
+      }, 1000);
+    } catch {
+      isSigningInRef.current = false;
     } finally {
       setLoading(false);
     }

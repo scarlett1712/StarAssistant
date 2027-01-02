@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import "./globals.css";
 import { AppSessionProvider } from "@/shared/ui/providers/SessionProvider";
+import { getAuthSession } from "@/shared/infrastructure/auth";
 import { ServiceWorkerInit } from "@/shared/ui/providers/ServiceWorkerInit";
 import { PWAInstallPrompt } from "@/shared/ui/PWAInstallPrompt";
 import { UiProvider } from "@/shared/ui/components";
@@ -46,9 +47,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const locale = await getLocale();
+  const [locale, allMessages, session] = await Promise.all([
+    getLocale(),
+    getMessages(),
+    getAuthSession(),
+  ]);
   // The server uses the api namespace for API errors and push notifications. Omit it from the browser payload.
-  const { api: _serverOnly, ...clientMessages } = await getMessages();
+  const { api: _serverOnly, ...clientMessages } = allMessages;
   return (
     <html
       lang={locale}
@@ -57,7 +62,7 @@ export default async function RootLayout({
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <NextIntlClientProvider messages={clientMessages}>
-          <AppSessionProvider>
+          <AppSessionProvider session={session}>
             <UiProvider>
               <ServiceWorkerInit />
               <PWAInstallPrompt />

@@ -1,27 +1,50 @@
 import { useSession } from "next-auth/react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Account, Category, Goal, Transaction } from "@/features/budget/presentation/types";
-import { fetchWithCache } from "@/shared/client/cacheSync";
+import { fetchWithCache, getCachedData } from "@/shared/client/cacheSync";
 import { apiErrorMessage, apiRequest, isAbortError } from "@/shared/client/api";
 import { useToast } from "@/shared/ui/components";
 import { useTranslations } from "next-intl";
 import { API_ROUTES, withQuery } from "@/shared/config/routes";
 import { useDataSync, useLatestRequest } from "@/shared/client/hooks";
 
+interface BudgetOverviewPayload {
+  accounts?: Account[];
+  categories?: Category[];
+  goals?: Goal[];
+  transactions?: Transaction[];
+}
+
+interface PeriodDataState {
+  periodKey: string;
+  accounts: Account[];
+  categories: Category[];
+  goals: Goal[];
+  transactions: Transaction[];
+}
+
+const EMPTY_PERIOD_DATA: PeriodDataState = {
+  periodKey: "",
+  accounts: [],
+  categories: [],
+  goals: [],
+  transactions: [],
+};
+
 export function useBudgetMonth() {
   const tBudget = useTranslations("budget");
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const userId = session?.user?.id;
   // Date state
-  const [currentYear, setCurrentYear] = useState<number>(new Date().getFullYear());
-  const [currentMonth, setCurrentMonth] = useState<number>(new Date().getMonth() + 1); // 1-indexed
+  const [currentYear, setCurrentYear] = useState<number>(() => new Date().getFullYear());
+  const [currentMonth, setCurrentMonth] = useState<number>(() => new Date().getMonth() + 1); // 1-indexed
+  const currentPeriodKey = `${currentYear}-${currentMonth}`;
 
-  // Data states
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  // Data state tagged with its periodKey so one month's goals/transactions can never render under another month.
+  const [periodData, setPeriodData] = useState<PeriodDataState>(EMPTY_PERIOD_DATA);
+  const [fetching, setFetching] = useState<boolean>(true);
+  const activeFetchPeriodRef = useRef<string>("");
+
   // Report states
   const [reportRange, setReportRange] = useState<"week" | "month" | "year">("month");
   const [yearTransactions, setYearTransactions] = useState<Transaction[]>([]);
@@ -31,47 +54,60 @@ export function useBudgetMonth() {
   const nextMonthSignal = useLatestRequest();
 
   /** Load the selected month's data. Cancel superseded requests so a previous month's results cannot replace the current ones. */
-  const fetchData = async () => {
+  const fetchData = (targetYear = currentYear, targetMonth = currentMonth) => {
     if (!userId) return;
+    const targetPeriodKey = `${targetYear}-${targetMonth}`;
+    activeFetchPeriodRef.current = targetPeriodKey;
     const signal = nextMonthSignal();
-    const url = withQuery(API_ROUTES.budget.root, { year: currentYear, month: currentMonth });
-    fetchWithCache<{ accounts?: Account[]; categories?: Category[]; goals?: Goal[]; transactions?: Transaction[] }>(
+    const url = withQuery(API_ROUTES.budget.root, { year: targetYear, month: targetMonth });
+    fetchWithCache<BudgetOverviewPayload>(
       url,
       { signal },
       {
         onData: (data) => {
-          setAccounts(data.accounts || []);
-          setCategories(data.categories || []);
-          setGoals(data.goals || []);
-          setTransactions(data.transactions || []);
-          setLoading(false);
+          if (signal.aborted || activeFetchPeriodRef.current !== targetPeriodKey) return;
+          setPeriodData({
+            periodKey: targetPeriodKey,
+            accounts: data.accounts || [],
+            categories: data.categories || [],
+            goals: data.goals || [],
+            transactions: data.transactions || [],
+          });
+          setFetching(false);
         },
       },
     ).catch((e) => {
-      if (isAbortError(e)) return;
+      if (isAbortError(e) || activeFetchPeriodRef.current !== targetPeriodKey) return;
       toast.error(apiErrorMessage(e, tBudget("toast.loadFailed")));
-      setLoading(false);
+      setFetching(false);
     });
   };
 
   // The effect below must run when the month or user changes, not whenever fetchData is recreated on each render.
   const loadMonth = useEffectEvent(() => {
-    // Show the loading state while another month is fetched. Without it the screen kept the previous month's accounts,
-    // goals and transactions under the new month's name, and a goal edited then was saved against the wrong month.
-    setLoading(true);
-    fetchData();
+    if (!userId) return;
+    const url = withQuery(API_ROUTES.budget.root, { year: currentYear, month: currentMonth });
+    const hasCached = getCachedData<BudgetOverviewPayload>(`GET:${url}`) !== null;
+    if (!hasCached) setFetching(true);
+    fetchData(currentYear, currentMonth);
   });
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- start the month load; the loading flag must be set when the month changes
     loadMonth();
   }, [userId, currentYear, currentMonth]);
 
   useDataSync(() => fetchData(), { domains: ["budget"] });
 
-  // Load annual transactions while viewing the annual report. `yearRefresh` changes when the monthly data changes
-  // (a transaction was added, edited or deleted), which is when the annual figures can be out of date. The monthly
-  // array itself is not a dependency: every fetch builds a new one, which re-downloaded the whole year after every
-  // focus change even when nothing had changed.
+  const setGoals = useCallback(
+    (updater: Goal[] | ((prev: Goal[], activePeriodKey: string) => Goal[])) => {
+      setPeriodData((prev) => ({
+        ...prev,
+        goals: typeof updater === "function" ? updater(prev.goals, prev.periodKey) : updater,
+      }));
+    },
+    [],
+  );
+
+  // Load annual transactions while viewing the annual report.
   const [yearRefresh, setYearRefresh] = useState(0);
   useDataSync(() => setYearRefresh((n) => n + 1), { domains: ["budget"] });
 
@@ -84,5 +120,38 @@ export function useBudgetMonth() {
         if (!isAbortError(e)) toast.error(apiErrorMessage(e, tBudget("toast.loadFailed")));
       });
   }, [reportRange, currentYear, userId, yearRefresh, nextYearSignal, toast, tBudget]);
-  return { currentYear, setCurrentYear, currentMonth, setCurrentMonth, accounts, categories, goals, setGoals, transactions, loading, reportRange, setReportRange, yearTransactions, fetchData };
+
+  // If the month just changed and its data has not been applied to state yet, read from memory cache for instant display
+  // or show loading so the previous month's goals/transactions are never rendered under the new month.
+  const isCurrentPeriodLoaded = periodData.periodKey === currentPeriodKey;
+  const instantCached =
+    !isCurrentPeriodLoaded && userId
+      ? getCachedData<BudgetOverviewPayload>(
+          `GET:${withQuery(API_ROUTES.budget.root, { year: currentYear, month: currentMonth })}`,
+        )
+      : null;
+
+  const accounts = isCurrentPeriodLoaded ? periodData.accounts : instantCached?.accounts ?? [];
+  const categories = isCurrentPeriodLoaded ? periodData.categories : instantCached?.categories ?? periodData.categories;
+  const goals = isCurrentPeriodLoaded ? periodData.goals : instantCached?.goals ?? [];
+  const transactions = isCurrentPeriodLoaded ? periodData.transactions : instantCached?.transactions ?? [];
+  const loading =
+    sessionStatus === "loading" || (!isCurrentPeriodLoaded && instantCached === null && (fetching || !!userId));
+
+  return {
+    currentYear,
+    setCurrentYear,
+    currentMonth,
+    setCurrentMonth,
+    accounts,
+    categories,
+    goals,
+    setGoals,
+    transactions,
+    loading,
+    reportRange,
+    setReportRange,
+    yearTransactions,
+    fetchData,
+  };
 }

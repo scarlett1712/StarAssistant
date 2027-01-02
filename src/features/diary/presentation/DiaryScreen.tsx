@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { API_ROUTES, diaryPhotoImageUrl, withQuery } from "@/shared/config/routes";
 import { apiErrorMessage, apiRequest } from "@/shared/client/api";
 import { fetchWithCache, notifyDataChanged } from "@/shared/client/cacheSync";
-import { useDataSync } from "@/shared/client/hooks";
+import { useDataSync, useLatestRequest } from "@/shared/client/hooks";
 import { formatDate } from "@/shared/i18n/format";
 import { toLocalDateKey, toLocalMonthKey, formatShortCurrencyTag } from "@/features/diary/domain/diaryDate";
 import { Button, IconButton, LinkedDeleteModal, Modal, SegmentedControl, TextInput, useConfirm, useToast } from "@/shared/ui/components";
@@ -53,22 +53,34 @@ export default function DiaryScreen() {
     journalDirty.current = false;
   }, [selectedDateKey]);
 
+  const nextMonthSignal = useLatestRequest();
+  const nextDaySignal = useLatestRequest();
+
   const loadMonth = useCallback(() => {
+    const signal = nextMonthSignal();
+    const targetMonth = selectedMonthKey;
     fetchWithCache<DiaryMonthResponse>(
-      withQuery(API_ROUTES.diary.root, { month: selectedMonthKey }),
-      undefined,
-      { onData: (data) => setMonthData(data) },
+      withQuery(API_ROUTES.diary.root, { month: targetMonth }),
+      { signal },
+      {
+        onData: (data) => {
+          if (signal.aborted) return;
+          setMonthData(data);
+        },
+      },
     ).catch(() => undefined);
-  }, [selectedMonthKey]);
+  }, [selectedMonthKey, nextMonthSignal]);
 
   const loadDay = useCallback(() => {
+    const signal = nextDaySignal();
+    const targetDate = selectedDateKey;
     fetchWithCache<DiaryDayResponse>(
-      withQuery(API_ROUTES.diary.root, { date: selectedDateKey }),
-      undefined,
+      withQuery(API_ROUTES.diary.root, { date: targetDate }),
+      { signal },
       {
         onData: (data) => {
           // A slow response for a day the user has already left must not overwrite the day they are viewing.
-          if (data.dateKey !== selectedDateKey) return;
+          if (signal.aborted || data.dateKey !== targetDate) return;
           setDayData(data);
           if (journalDirty.current) return;
           setJournalContent(data.entry?.content ?? "");
@@ -76,7 +88,7 @@ export default function DiaryScreen() {
         },
       },
     ).catch(() => undefined);
-  }, [selectedDateKey]);
+  }, [selectedDateKey, nextDaySignal]);
 
   useEffect(() => {
     loadMonth();
