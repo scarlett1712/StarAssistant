@@ -11,6 +11,7 @@ import {
   FieldLabel,
   Modal,
   TextInput,
+  formatCurrencyDigits,
   normalizeCurrencyDigits,
   useToast,
 } from "@/shared/ui/components";
@@ -208,13 +209,20 @@ export function TransactionFormModal({
               className="w-full bg-transparent text-3xl font-black text-primary outline-none sm:text-4xl"
             />
           </div>
-          <div className="mt-3 flex gap-2">
-            <Button variant="secondary" size="sm" onClick={() => appendZeros("00")}>
-              +00
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => appendZeros("000")}>
-              +000
-            </Button>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => appendZeros("00")}>
+                +00
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => appendZeros("000")}>
+                +000
+              </Button>
+            </div>
+            {digitsOf(amountStr).length >= 4 && (
+              <span className="text-sm font-extrabold text-primary">
+                {formatCurrencyDigits(amountStr)} {t("currencySymbol")}
+              </span>
+            )}
           </div>
         </div>
 

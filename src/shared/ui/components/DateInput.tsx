@@ -39,6 +39,7 @@ export function DateInput({
   const textRef = useRef<HTMLInputElement | null>(null);
   const pickerRef = useRef<HTMLInputElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
+  const composingRef = useRef(false);
 
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState(() => isoToDisplayDate(value));
@@ -61,6 +62,11 @@ export function DateInput({
 
   const handleTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const el = e.target;
+    const isComposing = composingRef.current || Boolean((e.nativeEvent as InputEvent | undefined)?.isComposing);
+    if (isComposing) {
+      setDraft(el.value);
+      return;
+    }
     const rawCaret = el.selectionStart ?? el.value.length;
     const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType;
     const next = applyDateMaskEdit(displayed, el.value, rawCaret, inputType);
@@ -71,6 +77,20 @@ export function DateInput({
     } else if (!required && next.display === "") {
       onChange("");
     }
+  };
+
+  const handleCompositionStart = () => {
+    composingRef.current = true;
+  };
+
+  const handleCompositionEnd = (e: React.CompositionEvent<HTMLInputElement>) => {
+    composingRef.current = false;
+    const el = e.currentTarget;
+    const rawCaret = el.selectionStart ?? el.value.length;
+    const next = applyDateMaskEdit("", el.value, rawCaret, "insertCompositionText");
+    pendingCaretRef.current = next.caret;
+    setDraft(next.display);
+    if (next.iso) onChange(next.iso);
   };
 
   const handleFocus = () => {
@@ -124,6 +144,10 @@ export function DateInput({
         onFocus={handleFocus}
         onBlur={handleBlur}
         onChange={handleTextChange}
+        onCompositionStart={handleCompositionStart}
+        onCompositionEnd={handleCompositionEnd}
+        autoCorrect="off"
+        spellCheck={false}
         className={cn(controlClasses, "pr-11", className)}
       />
       <input

@@ -1,12 +1,12 @@
 "use client";
 
-import { useLayoutEffect, useRef, type InputHTMLAttributes } from "react";
+import { useRef, useState, type InputHTMLAttributes } from "react";
 import { cn } from "./cn";
 import { controlClasses } from "./Field";
 import {
   MAX_CURRENCY_DIGITS,
-  applyCurrencyEdit,
   formatCurrencyDigits,
+  normalizeCurrencyDigits,
   type CurrencyFormatOptions,
 } from "./currencyInputMath";
 
@@ -22,8 +22,12 @@ export interface CurrencyInputProps
 }
 
 /**
- * Vietnamese currency input with automatic dot thousands separators and exact caret preservation during fast typing,
- * mid-number edits, Backspace/Delete over separators, and paste.
+ * Vietnamese currency input safe against Windows/macOS/mobile Vietnamese IMEs (Unikey, EVKey, Windows TSF Telex/VNI).
+ *
+ * Why raw digits while focused:
+ * Mutating `input.value` to insert "." thousands separators (e.g. "2000" -> "2.000") or calling `setSelectionRange`
+ * during active typing causes Chromium/WebKit IME adapters to flush and duplicate the composition prefix ("22200").
+ * Keeping raw digits while focused avoids all DOM value/selection mutations mid-typing, then formats as "200.000" on blur.
  */
 export function CurrencyInput({
   value,
@@ -32,49 +36,109 @@ export function CurrencyInput({
   maxDigits = MAX_CURRENCY_DIGITS,
   unstyled = false,
   className,
+  onFocus,
+  onBlur,
   ...props
 }: CurrencyInputProps) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const pendingCaretRef = useRef<number | null>(null);
+  const normalizedValue = normalizeCurrencyDigits(value, { allowNegative, maxDigits });
+  const formattedValue = formatCurrencyDigits(normalizedValue, { allowNegative, maxDigits });
 
-  const formattedValue = formatCurrencyDigits(value, { allowNegative, maxDigits });
+  const [focused, setFocused] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [rawDraft, setRawDraft] = useState(normalizedValue);
+  const [lastEmitted, setLastEmitted] = useState(normalizedValue);
+  const composingRef = useRef(false);
 
-  useLayoutEffect(() => {
-    const caret = pendingCaretRef.current;
-    if (caret === null) return;
-    pendingCaretRef.current = null;
-    const el = inputRef.current;
-    if (el && document.activeElement === el) {
-      try {
-        el.setSelectionRange(caret, caret);
-      } catch {
-        // Ignore browsers/inputs that disallow selection ranges
-      }
-    }
-  });
+  // Sync draft if parent updated `value` externally while focused (e.g. +00 / +000 buttons or form reset).
+  if (focused && !composing && normalizedValue !== lastEmitted) {
+    setLastEmitted(normalizedValue);
+    setRawDraft(normalizedValue);
+  }
+
+  const validRawPattern = allowNegative
+    ? new RegExp(`^-?(?:0|[1-9]\\d{0,${maxDigits - 1}})?$`)
+    : new RegExp(`^(?:0|[1-9]\\d{0,${maxDigits - 1}})?$`);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const el = e.target;
-    const rawCaret = el.selectionStart ?? el.value.length;
-    const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType;
-    const next = applyCurrencyEdit(formattedValue, el.value, rawCaret, inputType, {
-      allowNegative,
-      maxDigits,
-    });
-    pendingCaretRef.current = next.caret;
-    onValueChange(next.digits);
+    const raw = e.target.value;
+    const isComposing = composingRef.current || Boolean((e.nativeEvent as InputEvent | undefined)?.isComposing);
+
+    if (isComposing) {
+      // Never rewrite input.value during an active IME composition session.
+      setRawDraft(raw);
+      const digits = normalizeCurrencyDigits(raw, { allowNegative, maxDigits });
+      setLastEmitted(digits);
+      onValueChange(digits);
+      return;
+    }
+
+    const digits = normalizeCurrencyDigits(raw, { allowNegative, maxDigits });
+    setLastEmitted(digits);
+    // Keep exact user string when already clean digits so the browser never resets caret/IME buffer.
+    setRawDraft(validRawPattern.test(raw) ? raw : digits);
+    onValueChange(digits);
   };
 
-  return (
+  const handleCompositionStart = () => {
+    composingRef.current = true;
+    setComposing(true);
+  };
+
+  const handleCompositionEnd = (e: React.CompositionEvent<HTMLInputElement>) => {
+    composingRef.current = false;
+    setComposing(false);
+    const digits = normalizeCurrencyDigits(e.currentTarget.value, { allowNegative, maxDigits });
+    setLastEmitted(digits);
+    setRawDraft(digits);
+    onValueChange(digits);
+  };
+
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    setLastEmitted(normalizedValue);
+    setRawDraft(normalizedValue);
+    setFocused(true);
+    onFocus?.(e);
+  };
+
+  const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    composingRef.current = false;
+    setComposing(false);
+    setFocused(false);
+    onBlur?.(e);
+  };
+
+  const displayedValue = focused ? rawDraft : formattedValue;
+  const absDigitCount = normalizedValue.replace(/\D/g, "").length;
+  const showInlinePreview = !unstyled && focused && absDigitCount >= 4;
+
+  const inputElement = (
     <input
       {...props}
-      ref={inputRef}
       type="text"
       inputMode={allowNegative ? "text" : "numeric"}
       autoComplete="off"
-      value={formattedValue}
+      autoCorrect="off"
+      spellCheck={false}
+      value={displayedValue}
       onChange={handleChange}
-      className={unstyled ? className : cn(controlClasses, className)}
+      onCompositionStart={handleCompositionStart}
+      onCompositionEnd={handleCompositionEnd}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      className={unstyled ? className : cn(controlClasses, showInlinePreview && "pr-28", className)}
     />
+  );
+
+  if (unstyled) return inputElement;
+
+  return (
+    <div className="relative flex items-center">
+      {inputElement}
+      {showInlinePreview && (
+        <span className="pointer-events-none absolute right-3 text-xs font-extrabold text-primary">
+          {formattedValue} ₫
+        </span>
+      )}
+    </div>
   );
 }
